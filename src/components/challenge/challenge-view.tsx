@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CalendarDays, CheckCircle2, Clock, Flame, Lock, Sparkles } from "lucide-react";
+import { CalendarDays, CheckCircle2, Clock, Flame, Lock, Radar, Sparkles, Zap } from "lucide-react";
 
 import { Markdown } from "@/components/markdown";
 import { QuizPanel } from "@/components/challenge/quiz-panel";
@@ -59,50 +59,61 @@ export async function ChallengeView({
       <ReadingProgress />
 
       {/* Hero */}
-      <header className="animate-fade-up bg-hero -mx-4 space-y-5 rounded-2xl px-4 py-6 sm:px-8 sm:py-10">
+      <header className="animate-fade-up bg-hero -mx-4 space-y-5 rounded-2xl border-b border-primary/15 px-4 py-6 sm:px-8 sm:py-9">
         {notice && (
           <p className="rounded-lg border border-primary/30 bg-primary/[0.06] px-4 py-2.5 text-sm text-foreground">
             {notice}
           </p>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <span className="flex items-center gap-1.5 font-medium text-primary">
-              <CalendarDays className="size-4" />
-              {formatDate(challenge.publishDate)}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="bg-brand-gradient inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold text-white shadow-sm">
+            <Radar className="size-3.5" />
+            Daily Radar
+          </span>
+          <span className="flex items-center gap-1.5 rounded-full bg-accent px-3 py-1 font-medium text-accent-foreground">
+            <CalendarDays className="size-3.5" />
+            {formatDate(challenge.publishDate)}
+          </span>
+          <span className="flex items-center gap-1.5 rounded-full bg-accent px-3 py-1 font-medium text-accent-foreground">
+            <Clock className="size-3.5" />
+            {challenge.readingMinutes} min
+          </span>
+          {submissionOpen ? (
+            <span className="animate-pulse-soft inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 font-semibold text-emerald-600 dark:text-emerald-400">
+              <span className="size-1.5 rounded-full bg-emerald-500" />
+              Live · closes 23:59 UTC
             </span>
-            <span className="flex items-center gap-1.5">
-              <Clock className="size-4" />
-              {challenge.readingMinutes} min read
+          ) : (
+            <span className="inline-flex items-center rounded-full bg-muted px-3 py-1 font-medium text-muted-foreground">
+              Closed
             </span>
-            <span
-              className={cn(
-                "rounded-md px-2 py-0.5 text-xs font-medium capitalize",
-                DIFFICULTY_STYLES[challenge.difficulty]
-              )}
-            >
-              {challenge.difficulty}
-            </span>
-            {submissionOpen ? (
-              <Badge className="animate-pulse-soft bg-brand-gradient border-transparent">
-                Live now
-              </Badge>
-            ) : (
-              <Badge variant="outline">Closed</Badge>
-            )}
-          </div>
+          )}
         </div>
 
-        <h1 className="text-gradient max-w-3xl text-3xl font-bold tracking-tight sm:text-4xl">
-          {challenge.title}
-        </h1>
-        <p className="max-w-2xl text-lg text-muted-foreground">{challenge.description}</p>
+        {/* Clean two-line title: brand small, briefing name big */}
+        <div className="space-y-2">
+          <p className="text-[11px] font-bold tracking-[0.18em] text-muted-foreground uppercase">
+            Engineering Intelligence
+          </p>
+          <h1 className="max-w-3xl text-[26px] leading-tight font-bold tracking-tight text-foreground sm:text-3xl">
+            {challenge.title.replace(/^Engineering Intelligence\s*[—–-]\s*/, "")}
+          </h1>
+          <p className="max-w-2xl text-base text-muted-foreground">{challenge.description}</p>
+        </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <Badge variant="secondary" className="gap-1.5 px-3 py-1 text-sm">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Badge variant="secondary" className="gap-1.5 border border-primary/20 px-3 py-1 text-xs">
             <Sparkles className="size-3.5 text-primary" />
-            {challenge.category}
+            Deep dive: {challenge.category}
           </Badge>
+          <span
+            className={cn(
+              "rounded-full px-3 py-1 text-xs font-medium capitalize",
+              DIFFICULTY_STYLES[challenge.difficulty]
+            )}
+          >
+            {challenge.difficulty}
+          </span>
           {dayEnded && (
             <Button asChild variant="outline" size="sm">
               <Link href={`/challenges/${challenge.publishDate}/results`}>View results</Link>
@@ -146,10 +157,15 @@ export async function ChallengeView({
 
       {/* Questions */}
       <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xl font-semibold">Test your understanding</h2>
+        <div className="bg-hero flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
+          <h2 className="flex items-center gap-2.5 text-lg font-bold tracking-tight">
+            <span className="bg-brand-gradient flex size-8 items-center justify-center rounded-lg text-white shadow-sm">
+              <Zap className="size-4" />
+            </span>
+            Today&apos;s quiz
+          </h2>
           <span className="text-sm text-muted-foreground">
-            {questions.length} questions · {maxTotal} points
+            {questions.length} quick questions · {maxTotal} points · scored instantly
           </span>
         </div>
 
