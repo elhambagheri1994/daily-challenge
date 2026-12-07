@@ -33,11 +33,14 @@ export default async function EditChallengePage({
     keyLearningPoints: challenge.keyLearningPoints.join("\n"),
     questions: questions.map((q) => ({
       type: q.type,
+      format: q.format,
       text: q.text,
       maxScore: q.maxScore,
       criteria: q.criteria,
       expectedConcepts: q.expectedConcepts,
       referenceAnswer: q.referenceAnswer,
+      options: q.options,
+      correctIndices: q.correctIndices,
     })),
   };
 

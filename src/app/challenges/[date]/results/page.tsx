@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Award, Medal, Users } from "lucide-react";
 
+import { Podium } from "@/components/podium";
+import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -47,7 +49,7 @@ export default async function ChallengeResultsPage({
 
   return (
     <div className="space-y-8">
-      <header className="space-y-3">
+      <header className="bg-hero animate-fade-up -mx-4 space-y-3 rounded-2xl px-4 py-6">
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <Link
             href={`/challenges/${challenge.publishDate}`}
@@ -57,14 +59,27 @@ export default async function ChallengeResultsPage({
           </Link>
           <Badge variant="secondary">{challenge.category}</Badge>
         </div>
-        <h1 className="text-3xl font-bold tracking-tight">{challenge.title}</h1>
+        <h1 className="text-gradient max-w-3xl text-3xl font-bold tracking-tight">
+          {challenge.title}
+        </h1>
         <p className="text-muted-foreground">
           {evaluated.length} participant{evaluated.length === 1 ? "" : "s"} evaluated
           {pending > 0 ? ` · ${pending} grading…` : ""}
         </p>
       </header>
 
-      <Card>
+      {evaluated.length > 1 && (
+        <Podium
+          entries={evaluated.slice(0, 3).map((r) => ({
+            rank: r.rank,
+            displayName: r.displayName,
+            totalScore: r.totalScore,
+            subtitle: `${maxTotal > 0 ? Math.round((r.totalScore / maxTotal) * 100) : 0}% of points`,
+          }))}
+        />
+      )}
+
+      <Card className="animate-fade-up delay-2">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
             <Users className="size-4 text-primary" /> Rankings
@@ -87,7 +102,7 @@ export default async function ChallengeResultsPage({
               </TableHeader>
               <TableBody>
                 {results.map((row) => (
-                  <TableRow key={row.userId}>
+                  <TableRow key={row.userId} className="transition-colors">
                     <TableCell>
                       {row.status === "evaluated" && row.rank <= 3 ? (
                         <Medal className={`size-5 ${MEDAL_COLORS[row.rank - 1]}`} />
@@ -97,7 +112,12 @@ export default async function ChallengeResultsPage({
                         </span>
                       )}
                     </TableCell>
-                    <TableCell className="font-medium">{row.displayName}</TableCell>
+                    <TableCell>
+                      <span className="flex items-center gap-2.5">
+                        <Avatar name={row.displayName} className="size-7" />
+                        <span className="font-medium">{row.displayName}</span>
+                      </span>
+                    </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {row.status === "evaluated" ? `${row.totalScore} / ${maxTotal}` : "grading…"}
                     </TableCell>

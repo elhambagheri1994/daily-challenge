@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { generateChallengeForDate } from "@/lib/ai/challenge-generator";
+import { isBriefingDay } from "@/lib/ai/radar";
 import { challengeExistsForDate, createChallenge } from "@/lib/challenges/service";
 import { config } from "@/lib/env";
 import { addDaysUTC, todayUTC } from "@/lib/dates";
@@ -25,6 +26,13 @@ export async function GET(request: Request) {
   }
 
   const date = addDaysUTC(todayUTC(), 1);
+
+  // Briefings publish Saturday–Wednesday: skip generation on Thu/Fri nights
+  // (tomorrow would be Thursday or Friday).
+  if (!isBriefingDay(date)) {
+    return NextResponse.json({ status: "skipped", reason: "not a briefing day", date });
+  }
+
   if (await challengeExistsForDate(date)) {
     return NextResponse.json({ status: "already-exists", date });
   }

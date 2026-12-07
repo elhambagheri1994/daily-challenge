@@ -1,6 +1,9 @@
-import { Award, CalendarDays, Flame, Target } from "lucide-react";
+import Link from "next/link";
+import { Award, CalendarDays, Flame, Sparkles, Target } from "lucide-react";
 
+import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { requireUser } from "@/lib/auth/guards";
 import { formatDate } from "@/lib/dates";
@@ -35,18 +38,35 @@ export default async function ProfilePage() {
 
   return (
     <div className="space-y-8">
-      <header>
-        <h1 className="text-2xl font-bold tracking-tight">{user.displayName}</h1>
-        <p className="text-sm text-muted-foreground">
-          Average score: {stats.averageScore} pts · Longest streak: {stats.longestStreak} days
-        </p>
+      <header className="bg-hero animate-fade-up -mx-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl px-4 py-6">
+        <div className="flex items-center gap-4">
+          <Avatar name={user.displayName} className="size-14 text-lg" />
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">{user.displayName}</h1>
+            <p className="text-sm text-muted-foreground">
+              Average score: {stats.averageScore} pts · Longest streak: {stats.longestStreak}{" "}
+              days
+            </p>
+          </div>
+        </div>
+        {stats.currentStreak > 1 && (
+          <Badge className="animate-pulse-soft gap-1.5 border-transparent bg-brand-gradient px-3 py-1.5 text-sm text-white">
+            <Flame /> {stats.currentStreak}-day streak
+          </Badge>
+        )}
       </header>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {statCards.map(({ icon: Icon, label, value }) => (
-          <Card key={label} className="gap-2 py-4">
+        {statCards.map(({ icon: Icon, label, value }, index) => (
+          <Card
+            key={label}
+            className="card-hover animate-fade-up gap-2 py-5"
+            style={{ animationDelay: `${index * 50}ms` }}
+          >
             <CardContent className="flex flex-col items-center gap-1 px-4 text-center">
-              <Icon className="size-4 text-muted-foreground" />
+              <span className="bg-accent flex size-8 items-center justify-center rounded-lg">
+                <Icon className="size-4 text-primary" />
+              </span>
               <span className="text-2xl font-bold tabular-nums">{value}</span>
               <span className="text-xs text-muted-foreground">{label}</span>
             </CardContent>
@@ -57,15 +77,19 @@ export default async function ProfilePage() {
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Participation history</h2>
         {history.length === 0 ? (
-          <Card>
-            <CardContent className="py-8 text-center text-sm text-muted-foreground">
+          <Card className="bg-hero">
+            <CardContent className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted-foreground">
+              <Sparkles className="size-8 text-primary" />
               No submissions yet — today&apos;s challenge is waiting for you.
+              <Button asChild size="sm" className="bg-brand-gradient border-transparent text-white">
+                <Link href="/">Take today&apos;s challenge</Link>
+              </Button>
             </CardContent>
           </Card>
         ) : (
           <div className="space-y-2">
             {history.map(({ submission, challenge }) => (
-              <Card key={submission.id} className="py-0">
+              <Card key={submission.id} className="card-hover py-0">
                 <CardContent className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3.5">
                   <span className="w-24 text-sm text-muted-foreground">
                     {formatDate(challenge.publishDate)}
@@ -77,7 +101,7 @@ export default async function ProfilePage() {
                     {challenge.title}
                   </a>
                   {submission.status === "evaluated" ? (
-                    <Badge>
+                    <Badge className="tabular-nums">
                       {submission.totalScore} / {maxScores.get(challenge.id) ?? "?"}
                     </Badge>
                   ) : submission.status === "failed" ? (

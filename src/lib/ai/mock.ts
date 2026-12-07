@@ -1,389 +1,443 @@
-import type { CurriculumTopic } from "./curriculum";
+import { deepDiveTopic } from "./radar";
 import type { Difficulty, QuestionType } from "./schemas";
+import type { GeneratedChallenge } from "./schemas";
 
 /**
  * Deterministic mock AI for local development (DEV_FALLBACKS=true with no
  * OPENROUTER_API_KEY). Same Zod schemas as the real service, zero network —
- * every UI path is exercisable offline.
- *
- * Full hand-written articles exist for the first three curriculum lessons;
- * later topics reuse a canned article body with the correct lesson metadata
- * (title/category/description), which is fine for development purposes.
+ * every UI path is exercisable offline. Three hand-written briefings rotate
+ * by briefing count, mirroring the deep-dive rotation.
  */
 
-type MockArticle = {
+type MockQuestion = GeneratedChallenge["questions"][number];
+
+type MockBriefing = {
+  title: string;
   description: string;
+  category: string;
   difficulty: Difficulty;
   readingMinutes: number;
-  keyLearningPoints?: string[];
   contentMd: string;
-  questions: {
-    type: QuestionType;
-    text: string;
-    maxScore: number;
-    criteria: string;
-    expectedConcepts: string[];
-    referenceAnswer: string;
-  }[];
+  keyLearningPoints: string[];
+  questions: MockQuestion[];
 };
 
-const browserRendering: MockArticle = {
+const mc = (q: Omit<Extract<MockQuestion, { format: "multiple_choice" }>, "format" | "referenceAnswer" | "selectedOptions">): MockQuestion => ({
+  ...q,
+  format: "multiple_choice",
+  referenceAnswer: null,
+  selectedOptions: null,
+});
+
+const multi = (q: Omit<Extract<MockQuestion, { format: "multi_select" }>, "format" | "referenceAnswer" | "selectedOptions">): MockQuestion => ({
+  ...q,
+  format: "multi_select",
+  referenceAnswer: null,
+  selectedOptions: null,
+});
+
+const agentBriefing: MockBriefing = {
+  title: "Engineering Intelligence — Agents Learn to Check Their Work",
   description:
-    "The pipeline from parsed HTML to painted pixels — DOM, CSSOM, layout, paint, and compositing — and why transform and opacity animations are cheap.",
+    "Why self-verification loops are making AI agents more reliable, a deep dive into how tool-calling actually works, and a production lesson about unbounded retries.",
+  category: "AI engineering and agents",
+  difficulty: "medium",
+  readingMinutes: 6,
+  keyLearningPoints: [
+    "Self-verification (generate → critique → revise) measurably reduces agent errors at the cost of extra tokens.",
+    "Tool calls are structured outputs: the model emits arguments, your code validates and executes them.",
+    "Agents need bounded retries and least-privilege tool permissions — the loop is only as safe as its guardrails.",
+  ],
+  contentMd: `**Engineering Intelligence — Daily Engineering Radar**
+*Self-verification loops, the anatomy of tool calls, and why unbounded retries burn production.*
+
+---
+
+#### Story: Agents that check their own work
+
+**What happened** — The major agent frameworks shipped self-verification features this year: after generating an answer, the agent critiques it against the task before returning. Teams report meaningfully fewer silent errors.
+
+**Background** — An *agent* is a loop: a language model, a set of tools it may call, and state carried between steps. The model can't verify anything by itself — it predicts plausible text. *Self-verification* adds a step where the model inspects its own output against explicit criteria and revises.
+
+**How it works** — Generate → critique ("does this satisfy the task? list failures") → revise → repeat up to N times. It's the same model in every role; the prompt changes, not the weights.
+
+**Why engineers care** — It trades tokens for correctness: each verification pass roughly doubles the cost of that step, so budgets and step caps must be explicit.
+
+**Key takeaway** — Verification is a loop you design, not a property the model has.
+
+---
+
+#### Technical deep dive: how tool calling actually works
+
+**The problem** — You want an LLM to do things: query an API, write a file. It only emits text.
+
+**Plain-language concept** — You *describe* functions to the model (name, parameters, purpose). The model then emits, as structured output, which function to call with which arguments. Your code executes it and feeds the result back.
+
+**Mechanism, step by step** — (1) You send tool schemas with the request. (2) The model returns a tool call: function name plus arguments as JSON. (3) Your code validates the arguments, executes, and (4) returns the result as a new message. (5) The model continues.
+
+**Real-system example** — A support agent with tools \`search_orders\` and \`issue_refund\`: the model calls \`search_orders(customer_id)\`, reads the result, then calls \`issue_refund(order_id, amount)\`.
+
+**When it matters** — Any time correctness beats plausibility: the schema turns free text into a contract your validator can enforce.
+
+**Common misconception** — "The model executes the function." It never does; it only *requests* the execution. Everything dangerous happens in your code.
+
+**Key takeaway** — Tool calling is structured output plus a loop you own.
+
+---
+
+#### Engineering in practice: the retry that made the outage worse
+
+A team added retries to a flaky internal call: three attempts, exponential backoff. Under partial outage, every client retried three times — the downstream service, already struggling, got 3× the traffic and fully collapsed.
+
+**Why it happens** — Retries amplify load exactly when the system is least able to absorb it, and without jitter, synchronized clients retry in waves.
+
+**How engineers handle it** — Bounded retries with jitter, circuit breakers that stop calling a failing dependency, and budgets that treat "retry" as a cost decision, not a free do-over.
+
+**Key takeaway** — Every retry is a bet that the failure is transient; size the bet.
+
+---
+
+#### One question to think about
+
+If a verification pass costs the same as a generation pass, when is paying 2× per agent step the *cheap* option?`,
+  questions: [
+    mc({
+      type: "conceptual" as QuestionType,
+      text: "In tool calling, who actually executes the requested function?",
+      options: [
+        "The language model itself",
+        "Your application code, after validating the arguments",
+        "The tool-schema validator inside the API",
+        "The model's sandbox runtime",
+      ],
+      correctIndices: [1],
+      explanation:
+        "The model only emits a structured request (function name + JSON arguments). Your code validates and executes it — which is why validation and permissions are your responsibility.",
+      maxScore: 10,
+      criteria:
+        "Distractor A is the classic misconception that the model 'runs' code; C invents an execution layer; D assumes a sandbox that doesn't exist in the basic API.",
+      expectedConcepts: ["model emits requests", "app code executes", "validation is yours"],
+    }),
+    mc({
+      type: "critical_thinking" as QuestionType,
+      text: "Retries made this outage worse primarily because they…",
+      options: [
+        "used the wrong backoff curve",
+        "amplified load on an already-struggling dependency",
+        "cached failures for too long",
+        "bypassed the circuit breaker",
+      ],
+      correctIndices: [1],
+      explanation:
+        "Retries multiply traffic to a dependency exactly when it's least able to serve it. Backoff shape and jitter help, but the core risk is load amplification.",
+      maxScore: 10,
+      criteria:
+        "A is a contributing factor, not the primary cause; C and D are mechanisms from other failure stories, not this one.",
+      expectedConcepts: ["load amplification", "retries under partial outage"],
+    }),
+    multi({
+      type: "application" as QuestionType,
+      text: "Which practices belong in a production agent loop? (Select all that apply)",
+      options: [
+        "Bounded retry and step budgets",
+        "Least-privilege tool permissions",
+        "Validation of tool arguments at the boundary",
+        "Letting the model retry indefinitely until it succeeds",
+        "Explicit verification passes against task criteria",
+      ],
+      correctIndices: [0, 1, 2, 4],
+      explanation:
+        "Budgets, least privilege, boundary validation, and verification passes are the four guardrails. Unbounded retries (option 4) are exactly the production failure described in the briefing.",
+      maxScore: 15,
+      criteria:
+        "Option 4 is the anti-pattern the practice lesson warns about; the other four are each a distinct, real guardrail.",
+      expectedConcepts: ["bounded budgets", "least privilege", "boundary validation", "verification"],
+    }),
+  ],
+};
+
+const consensusBriefing: MockBriefing = {
+  title: "Engineering Intelligence — When Most Databases Agree",
+  description:
+    "What consensus actually guarantees, a deep dive into the leader-and-epochs trick behind Raft, and why 'just add caches' created a consistency bug.",
+  category: "distributed systems and reliability",
   difficulty: "medium",
   readingMinutes: 7,
   keyLearningPoints: [
-    "The browser builds a DOM from HTML and a CSSOM from styles, then merges them into a render tree.",
-    "Layout (reflow) computes geometry; paint fills pixels; compositing stacks layers on the GPU.",
-    "transform and opacity changes skip layout and paint entirely — the reason GPU-accelerated animation is smooth.",
+    "Consensus is agreement on a single ordered history — not general agreement on anything.",
+    "Leader + epoch/term + majority quorum is the pattern that makes agreement tractable.",
+    "Caches add a second copy of data; every copy you add is another chance to serve something stale.",
   ],
-  contentMd: `## From bytes to a render tree
+  contentMd: `**Engineering Intelligence — Daily Engineering Radar**
+*Consensus without the folklore, Raft's leader trick, and the cache that lied.*
 
-The browser parses HTML into the **DOM** and CSS into the **CSSOM**. Neither alone can draw anything: the render tree — DOM nodes matched with their computed styles — is what actually gets laid out.
+---
 
-\`\`\`html
-<!-- display:none nodes are parsed but never reach the render tree -->
-<p style="display: none">invisible</p>
-\`\`\`
+#### Story: The database feature everyone calls 'consensus'
 
-## Layout, paint, composite
+**What happened** — Several managed databases shipped stronger consistency modes this quarter, and the announcements all used the word "consensus" loosely.
 
-**Layout** (reflow) computes the geometry of every visible node. **Paint** fills in text, colors, images into layers. **Composite** stacks those layers on the GPU. The cost ladder matters:
+**Background** — *Consensus* in distributed systems has a precise meaning: getting a set of nodes to agree on one value (or one ordered log) despite failures. It is not "everyone eventually has the data."
 
-- Changing geometry (width, top, font-size) → layout + paint + composite
-- Changing paint-only properties (color, background) → paint + composite
-- Changing \`transform\` or \`opacity\` → composite only
+**How it works** — Think of a room of people keeping a shared diary. For each entry, a designated scribe proposes wording; a majority must accept it before it's permanent. If the scribe stops responding, a new one is elected — with a strictly higher "term number" so stale proposals can't win.
 
-\`\`\`css
-/* Triggers layout on every frame — jank */
-.bad { left: calc(50% + var(--x)); }
-/* Compositor-only — stays at 60fps */
-.good { transform: translateX(var(--x)); }
-\`\`\`
+**Why engineers care** — Systems you already run (ZooKeeper, etcd, CockroachDB, a Postgres primary with synchronous replication) are consensus machines underneath. Knowing the guarantee tells you which bugs are impossible and which are merely unlikely.
 
-## Why this drives everything else
+**Key takeaway** — Ask what single history the system agrees on, and what majority it needs.
 
-React re-renders, Tailwind class choices, and animation libraries all bottom out in this pipeline. The DevTools Performance panel's purple (layout), green (paint), and yellow-ish (composite) bars are this exact model made visible. When an interaction feels janky, the first question is always: which stage did I just force?`,
+---
+
+#### Technical deep dive: leaders, epochs, and majorities
+
+**The problem** — Networks split; nodes crash; messages arrive late or twice. Two coordinators could both believe they're in charge.
+
+**Plain-language concept** — Elect one leader per *epoch* (Raft calls them terms). Any proposal from an old epoch is rejected, so history has a single author at a time.
+
+**Mechanism, step by step** — (1) A candidate proposes itself for term N+1 and collects votes. (2) With a majority, it becomes leader for that term. (3) Every write goes through the leader, which replicates it and commits only after a majority acknowledges. (4) If the leader stalls, a higher-term election makes its unfinished proposals void.
+
+**Real-system example** — etcd storing Kubernetes cluster state: every watch you register is served from the committed log of one Raft group.
+
+**When it matters** — Config storage, leader election, locks/membership, anything where two answers to the same question is a bug.
+
+**Common misconception** — "Majority means at least half the nodes." It means a majority of *votes*, and any two majorities overlap in at least one node — that's the whole trick.
+
+**Key takeaway** — The overlap of majorities, not the leader, is what makes history unchangeable.
+
+---
+
+#### Engineering in practice: the cache that lied
+
+A team added a read-through cache in front of a product API. Latency dropped 40%. Three weeks later: users saw product names from a previous edit — seconds after the edit succeeded.
+
+**Why it happens** — The write path updated the database and invalidated *one* cache key, but a listing endpoint cached a *composite* response that embedded the same data under a different key. Same data, two cache identities, one invalidation.
+
+**How engineers handle it** — Cache at one layer per data type, derive composites on top of primitives, and version keys so an invalidation bumps the generation.
+
+**Key takeaway** — Every copy of data is a consistency liability; count your copies.
+
+---
+
+#### One question to think about
+
+Your system uses five nodes and tolerates two being down. What breaks the moment a third node fails — and why is that number so specific?`,
   questions: [
-    {
+    mc({
       type: "conceptual" as QuestionType,
-      text: "Explain why animating `transform` stays smooth at 60fps while animating `left` often drops frames, even though both 'move the element'.",
+      text: "In a Raft-style system, what makes a stale leader's proposals void?",
+      options: [
+        "The log compaction process",
+        "A strictly higher term/epoch from a newer election",
+        "The majority's checksum mismatch",
+        "Quorum read repair",
+      ],
+      correctIndices: [1],
+      explanation:
+        "Elections only ever move terms upward, and nodes reject proposals with a term lower than any they've seen — so a leader from an old term can't commit anything once a newer election happened.",
       maxScore: 10,
       criteria:
-        "The answer must map each property to its pipeline stages: left changes geometry forcing layout then paint then composite each frame, while transform can be handled by the compositor on the GPU without re-running layout or paint.",
-      expectedConcepts: [
-        "left forces layout/reflow",
-        "transform is compositor-only",
-        "GPU compositing vs main-thread layout",
-      ],
-      referenceAnswer:
-        "Changing left invalidates the element's geometry, so every frame the browser re-runs layout, paint, and compositing on the main thread. transform is applied by the compositor to an already-painted layer on the GPU, skipping layout and paint entirely, which keeps frame times short and animation smooth.",
-    },
-    {
+        "A is storage hygiene, not safety; C is not a Raft mechanism; D is a technique from quorum-read systems, not leader safety.",
+      expectedConcepts: ["monotonic terms", "old proposals rejected"],
+    }),
+    mc({
       type: "application" as QuestionType,
-      text: "A modal's entrance animation is janky. It animates width, height, and background-color. Redesign the animation using the rendering pipeline knowledge.",
+      text: "Five nodes, two failures tolerated. What exactly breaks when a third fails?",
+      options: [
+        "Reads — they now need all nodes",
+        "Writes — no majority of five is reachable",
+        "Nothing — consensus needs only two nodes",
+        "Only leadership handoff slows down",
+      ],
+      correctIndices: [1],
+      explanation:
+        "With 5 nodes, a majority is 3. Two down leaves 3 — still a quorum. A third failure leaves at most 2, so writes (and elections) can no longer commit, though reads may still be served stale.",
       maxScore: 10,
       criteria:
-        "The answer must replace geometry animation (width/height) with compositor-friendly alternatives — transform: scale for size and opacity for fade-in — and justify that layout is skipped, ideally with a note about scale distorting children and the fixed-size layer trick.",
-      expectedConcepts: [
-        "width/height force layout",
-        "transform: scale + opacity",
-        "content distortion trade-off",
-      ],
-      referenceAnswer:
-        "Render the modal at final size, then animate transform: scale(0.95→1) and opacity(0→1) — both compositor-only. If children would distort under scale, keep the modal's layer fixed and animate a clipped wrapper instead. Background-color changes are paint-only, so fading a translucent overlay with opacity is cheaper than animating color.",
-    },
-    {
+        "A confuses read and write quorums; C contradicts the majority rule; D understates the failure to a latency issue.",
+      expectedConcepts: ["majority = 3 of 5", "quorum lost → writes blocked"],
+    }),
+    multi({
       type: "critical_thinking" as QuestionType,
-      text: "`display: none` and `visibility: hidden` both hide content. Compare what each does in the DOM, the render tree, and the accessibility tree.",
-      maxScore: 10,
-      criteria:
-        "The answer must distinguish: display:none removes the subtree from layout AND the accessibility tree; visibility:hidden keeps layout space (or not) but still hides from a11y; and content must be in the render tree to be exposed to assistive tech.",
-      expectedConcepts: [
-        "display:none removes from render tree",
-        "visibility:hidden keeps geometry",
-        "accessibility tree follows the render tree",
+      text: "Which statements about the caching failure are true? (Select all that apply)",
+      options: [
+        "The composite listing cached the same data under a second identity",
+        "The database had been corrupted by the edit",
+        "Invalidating one key left another copy of the same data live",
+        "Caching at multiple layers per data type multiplies invalidation surface",
+        "The write path itself was rolled back",
       ],
-      referenceAnswer:
-        "With display:none the subtree never enters the render tree — no layout box, no paint, and nothing exposed to the accessibility tree. visibility:hidden keeps the element in layout (occupying space by default) but paints nothing and is also hidden from assistive tech. So neither is 'accessible-invisible': for screen-reader-only content you need visually-hidden styling that keeps a render-tree presence.",
-    },
-    {
-      type: "problem_solving" as QuestionType,
-      text: "A scroll-triggered reveal effect adds a class to 200 elements as they enter the viewport, and scrolling stutters on mid-range phones. Diagnose with the pipeline model and propose a fix.",
-      maxScore: 10,
+      correctIndices: [0, 2, 3],
+      explanation:
+        "The bug was dual cache identities for one datum plus layered caching. The database was fine and the write committed — only the read path served stale composites.",
+      maxScore: 15,
       criteria:
-        "The answer must hypothesize that per-element class changes are forcing layout/paint on the main thread during scroll (long tasks), and propose compositor-only reveals (transform/opacity), containing layers will-change sparingly, and batching via IntersectionObserver instead of scroll handlers.",
-      expectedConcepts: [
-        "layout thrash during scroll",
-        "IntersectionObserver batching",
-        "transform/opacity reveals",
-        "will-change layer promotion cost",
-      ],
-      referenceAnswer:
-        "Adding classes that change layout properties forces layout+paint for many nodes mid-scroll, and scroll handlers make it worse by running synchronously. Fix: observe elements with IntersectionObserver (off the hot path), reveal with transform/opacity so frames composite without re-layout, and promote layers with will-change only where needed — every promoted layer costs memory.",
-    },
+        "Options 1 and 5 describe a write-path/database failure that didn't happen; the three correct options describe the actual dual-identity cache problem.",
+      expectedConcepts: ["duplicate cache identity", "partial invalidation", "cache layering"],
+    }),
   ],
 };
 
-const howLlmsWork: MockArticle = {
+const renderingBriefing: MockBriefing = {
+  title: "Engineering Intelligence — The Pixel Budget",
   description:
-    "A working mental model of a language model: tokenization, the context window as working memory, next-token prediction, and what sampling controls really do.",
+    "Why interaction latency is the metric that matters, a deep dive into the browser's render pipeline, and the list layout that quietly cost 40MB of memory.",
+  category: "performance and security",
   difficulty: "easy",
-  readingMinutes: 8,
+  readingMinutes: 5,
   keyLearningPoints: [
-    "Models read and write tokens, not words — pricing, limits, and quirks all follow from tokenization.",
-    "The context window is the model's entire working memory; nothing outside it exists for the current request.",
-    "Output is sampled from a probability distribution; temperature and top-p shape that distribution, they don't fetch facts.",
+    "The browser pipeline is layout → paint → composite; each CSS property maps to a subset of it.",
+    "transform and opacity are compositor-only — that's why they animate at 60fps.",
+    "Infinite lists stay fast by mounting only what's visible; every mounted row is real memory.",
   ],
-  contentMd: `## Tokens: the unit of everything
+  contentMd: `**Engineering Intelligence — Daily Engineering Radar**
+*Interaction latency, the render pipeline, and the list that ate your RAM.*
 
-Models process **tokens** — subword chunks produced by a fixed tokenizer. A 1,000-word English document is roughly 1,300 tokens; code, non-English text, and unusual formats can be far more expensive. Every price, every context limit, every "why did it choke on my JSON" moment traces back to tokenization.
+---
 
-## The context window is all there is
+#### Story: The industry finally picked a latency metric
 
-Within a single request, the model's working memory is the context window: system prompt, conversation history, retrieved documents, and its own past replies all live there. The model has no memory *between* requests — "remembering" means re-sending text, which is why chat history grows costs quadratically and why retrieval (later in this course) exists.
+**What happened** — Interaction latency (how fast a page responds to a tap) became the headline performance number across tools and dashboards.
 
-## Next-token prediction, sampled
+**Background** — A page feels "instant" under ~100ms of response. Older metrics measured loading, not responsiveness — a page can load fast and still feel broken when you click.
 
-A language model outputs a probability distribution over the next token. What you receive is *sampled* from it:
+**How it works** — The browser times real interactions: input → next paint. Long tasks on the main thread (big renders,同步 layout) are what make that number bad.
 
-- \`temperature = 0\` → (near-)deterministic: always the likeliest token
-- \`temperature = 1\` → sample according to the distribution
-- \`top-p\` → sample only from tokens covering the top p% of probability mass
+**Why engineers care** — It moves the work to where users feel it: main-thread discipline, fewer forced layouts, smaller bundles per interaction.
 
-\`\`\`ts
-const result = await generateText({
-  model: openrouter("vendor/model"),
-  prompt: "Explain what the previous lesson covered",
-  temperature: 0,   // deterministic — good for evaluation
-  // temperature: 0.7 — good for drafting copy
-});
-\`\`\`
+**Key takeaway** — Optimize the tap, not just the load.
 
-## Why this matters for product work
+---
 
-Sampling controls change *style variance*, not correctness. Asking a model to "be creative" with temperature 0 does nothing; asking it to cite sources doesn't make it stop inventing them. Both problems have structural fixes — schemas, retrieval, validation — which the next lessons build into real patterns.`,
+#### Technical deep dive: the browser's render pipeline
+
+**The problem** — You change a style. What actually happens, and why does it cost what it costs?
+
+**Plain-language concept** — Three stages: *layout* computes geometry, *paint* fills pixels, *composite* stacks layers on the GPU. Every CSS property maps to a subset of these stages.
+
+**Mechanism, step by step** — (1) You change a property. (2) If it affects geometry (width, top), layout re-runs for affected nodes. (3) If it affects pixels (color, background), paint re-runs. (4) Composite-only properties (transform, opacity) skip both — the GPU moves an already-painted layer.
+
+**Real-system example** — Animating left: 0→100px forces layout+paint every frame; transform: translateX(0→100px) composites at full frame rate on the same hardware.
+
+**When it matters** — Any animation, scroll effect, drag interaction, or page transition.
+
+**Common misconception** — "CSS animations are automatically GPU-accelerated." Only composite-friendly properties are; animating layout properties through CSS is just as expensive.
+
+**Key takeaway** — Pick properties by pipeline stage, not by habit.
+
+---
+
+#### Engineering in practice: the list that ate 40MB
+
+A product page rendered 2,000 rows into a scrollable list. It loaded fine — then memory climbed and scrolling stuttered on mid-range phones.
+
+**Why it happens** — Every mounted row is DOM nodes, listeners, and often its own layer. 2,000 rows ≈ tens of thousands of nodes doing nothing for 1,990 of them.
+
+**How engineers handle it** — Virtualization: render only the visible window plus a small overscan, recycle nodes as you scroll. Same data, ~30 rows in memory.
+
+**Key takeaway** — Render what's visible; treat the rest as data.
+
+---
+
+#### One question to think about
+
+Your animation runs at 60fps with transform but drops frames with width. What does that tell you about where the frame time is going?`,
   questions: [
-    {
+    mc({
       type: "conceptual" as QuestionType,
-      text: "Explain why a chat conversation's token cost grows faster than the number of messages, and what that implies for long-running chat features.",
+      text: "Animating which property skips BOTH layout and paint?",
+      options: ["width", "top", "opacity", "background-color"],
+      correctIndices: [2],
+      explanation:
+        "opacity (like transform) is compositor-only: the GPU blends an already-painted layer. width and top force layout; background-color forces paint.",
       maxScore: 10,
       criteria:
-        "The answer must explain that the entire history is re-sent every turn, so cost per turn grows with total history (quadratic-ish over a conversation), and imply strategies: trimming/summarizing history, retrieval instead of full history, and budgeting context.",
-      expectedConcepts: [
-        "full history re-sent each turn",
-        "cost grows superlinearly",
-        "summarization or retrieval to bound context",
-      ],
-      referenceAnswer:
-        "The model has no memory between requests, so every turn re-sends the whole conversation as context. Turn N costs proportional to N, so the total scales roughly with the square of message count. Products bound this by truncating or summarizing old turns, or by retrieving only relevant history — trading completeness for cost and latency.",
-    },
-    {
-      type: "application" as QuestionType,
-      text: "You need an LLM to extract invoice fields as JSON. teammate A sets temperature 0.9 'for reliability'; teammate B wants the model to 'try harder'. Using the mental model, set the parameters and justify.",
-      maxScore: 10,
-      criteria:
-        "The answer must set temperature low (0) for deterministic extraction, note that sampling params affect variance not correctness, and point out that JSON reliability comes from structural constraints (schema/JSON mode) — the subject of a later lesson — not from exhortation.",
-      expectedConcepts: [
-        "low temperature for extraction",
-        "sampling ≠ correctness",
-        "structure beats exhortation",
-      ],
-      referenceAnswer:
-        "Use temperature 0: extraction wants the likeliest continuation, not variety. A's 0.9 maximizes variance — the opposite of reliability. B's 'try harder' changes nothing: sampling controls and adjectives don't alter the model's knowledge. Reliability comes from constraining output structure (JSON schema mode) and validating with a parser, which later lessons cover in depth.",
-    },
-    {
-      type: "critical_thinking" as QuestionType,
-      text: "A teammate claims: 'temperature 0 means the model always gives the same answer and can't be wrong.' Untangle the two halves of that claim.",
-      maxScore: 10,
-      criteria:
-        "The answer must grant that temperature 0 makes output (near-)deterministic but stress that determinism means it reliably reproduces the same *sampled* answer — which can be wrong every single time, and note API-side nondeterminism means even 'always' is approximate.",
-      expectedConcepts: [
-        "deterministic sampling",
-        "determinism ≠ correctness",
-        "repeatable wrong answers",
-      ],
-      referenceAnswer:
-        "Half right: temperature 0 picks the likeliest token each step, so output is near-deterministic (minor infra-level nondeterminism aside). But the likeliest continuation can be factually wrong, and at temperature 0 it will be wrong *consistently* — determinism reproduces errors as faithfully as successes. Consistency is a property of sampling, not a guarantee of truth.",
-    },
-    {
+        "width and top are the classic layout-forcing traps; background-color forces paint — all three distractors are real pipeline stages of other properties.",
+      expectedConcepts: ["compositor-only properties", "layout vs paint cost"],
+    }),
+    mc({
       type: "problem_solving" as QuestionType,
-      text: "Your AI feature's token bill doubled after users started pasting large code files into chat. Design the context strategy for the feature.",
+      text: "A 2,000-row list stutters and eats memory. The core fix is to…",
+      options: [
+        "memoize each row component",
+        "render only the visible window (virtualization)",
+        "move the list into a web worker",
+        "lazy-load the list's images",
+      ],
+      correctIndices: [1],
+      explanation:
+        "The cost is the mounted DOM itself. Virtualization keeps ~visible rows in the tree and recycles them, so memory and scroll cost stay flat regardless of total rows.",
       maxScore: 10,
       criteria:
-        "The answer must include measuring tokens first (code tokenizes densely), then a structural fix: never re-send whole files every turn — store them once, reference or retrieve relevant chunks, summarize or trim old turns, and set a per-request context budget with graceful degradation.",
-      expectedConcepts: [
-        "code tokenizes expensively",
-        "retrieve/reference instead of re-send",
-        "history trimming or summarization",
-        "context budget",
+        "A reduces re-render cost but not the 2,000 mounted rows; C can't move DOM off the main thread; D addresses a different resource.",
+      expectedConcepts: ["virtualization", "mounted DOM is the cost"],
+    }),
+    multi({
+      type: "critical_thinking" as QuestionType,
+      text: "Which of these are true of the render pipeline? (Select all that apply)",
+      options: [
+        "Layout computes geometry; paint fills pixels",
+        "transform changes are handled by the compositor on the GPU",
+        "CSS animations of layout properties are automatically GPU-accelerated",
+        "display: none nodes never reach the render tree",
+        "Paint-only properties like background-color skip layout",
       ],
-      referenceAnswer:
-        "First measure: code tokenizes at far more tokens per 'character of meaning' than prose. Then restructure: keep the file in a store and send only relevant excerpts (retrieval), summarize or truncate stale conversation turns, and enforce a per-request token budget — when the budget would overflow, drop the oldest, lowest-value content rather than failing. This trades a little recall for a predictable cost curve.",
-    },
+      correctIndices: [0, 1, 3, 4],
+      explanation:
+        "The one false statement is the common misconception: CSS-animating layout properties is exactly as expensive as JS-animating them — only composite-friendly properties get the GPU path.",
+      maxScore: 15,
+      criteria:
+        "Option 2 is the deliberate misconception from the deep dive; the other four are each true pipeline facts taught in the briefing.",
+      expectedConcepts: ["pipeline stages", "compositor properties", "render tree", "display:none"],
+    }),
   ],
 };
 
-const semanticHtml: MockArticle = {
-  description:
-    "Why semantic elements and document structure do most accessibility work for free — and where ARIA helps versus harms.",
-  difficulty: "easy",
-  readingMinutes: 6,
-  keyLearningPoints: [
-    "Native elements ship with roles, keyboard behavior, and screen-reader semantics built in.",
-    "The accessibility tree is derived from the DOM — semantics you remove must be re-added manually.",
-    "ARIA is a patch layer: the first rule of ARIA is not to use ARIA when a native element exists.",
-  ],
-  contentMd: `## The free lunch
-
-A \`<button>\` is focusable, responds to Enter and Space, announces itself as a button to screen readers, and can be disabled — all for zero lines of JavaScript. A \`<div onclick>\` has none of that. Semantic HTML is the highest-leverage accessibility decision you make, and it happens at the first keystroke, not in an audit at the end.
-
-## The accessibility tree is derived
-
-Screen readers don't read your DOM — they read an **accessibility tree** computed from it: roles, names, and states. Remove the native semantics (say, build a list as \`<div>\`s) and you must re-create each role and behavior by hand:
-
-\`\`\`html
-<!-- Rebuilding <button> badly -->
-<div role="button" tabindex="0">Save</div>
-<!-- …and you still owe keydown handling for Enter/Space -->
-\`\`\`
-
-## Where ARIA fits
-
-ARIA annotates custom widgets that native HTML can't express (a combobox with a listbox popup, live regions, tab panels). It is a *patch*, not a foundation:
-
-1. Native element with the right semantics? Use it.
-2. Native element styled beyond recognition? Use it + CSS.
-3. Genuinely custom widget? ARIA *plus* the keyboard behavior you now owe.
-
-## Names matter more than roles
-
-The most common failure isn't a missing role — it's a control with no **accessible name** (an icon-only button, an unlabelled input). Prefer visible text, \`aria-labelledby\` pointing at real text, or \`aria-label\` as a last resort.`,
-  questions: [
-    {
-      type: "conceptual" as QuestionType,
-      text: "Explain why replacing a native `<button>` with a clickable `<div>` costs more than just adding `role=\"button\"`.",
-      maxScore: 10,
-      criteria:
-        "The answer must enumerate what native buttons provide — focusability, Enter/Space activation, disabled state, and screen-reader role — and note the div needs tabindex plus keydown handling for both keys, i.e., role alone restores only the announced name, not behavior.",
-      expectedConcepts: [
-        "native keyboard behavior is built in",
-        "role only fixes the announced semantics",
-        "tabindex and key handling owed manually",
-      ],
-      referenceAnswer:
-        "The role attribute only changes what assistive tech announces. A native button also brings focusability, activation via Enter and Space, form semantics, and disabled behavior. A div with role=button still isn't focusable (tabindex needed), doesn't fire click on keyboard (both keydown handlers needed), and supports none of the state semantics — so you re-implement the widget piecemeal.",
-    },
-    {
-      type: "application" as QuestionType,
-      text: "Your team ships an icon-only toolbar (trash, copy, share) built from <a> elements with no text and no href. Identify every accessibility defect and fix it.",
-      maxScore: 10,
-      criteria:
-        "The answer must flag: no accessible names, wrong element for an action (link without href is not focusable — should be button), and provide fixes — aria-label or visually-hidden text per control, and semantic <button> elements instead of anchor tags.",
-      expectedConcepts: [
-        "missing accessible names",
-        "link without href is unfocusable",
-        "button for actions",
-        "aria-label or visually hidden text",
-      ],
-      referenceAnswer:
-        "Three defects: (1) icon-only controls have no accessible name — add aria-label (or visually hidden text); (2) <a> without href is not focusable and is announced as nothing — toolbar actions are buttons, not links; (3) semantics mismatch — use <button type=\"button\"> so focus, keyboard activation, and role all come free. Result: <button type=\"button\" aria-label=\"Delete\">.",
-    },
-    {
-      type: "critical_thinking" as QuestionType,
-      text: "'ARIA makes custom widgets accessible.' Analyze this claim — what does adding ARIA to a custom widget actually provide, and what does it never provide?",
-      maxScore: 10,
-      criteria:
-        "The answer must split ARIA's contribution (announced roles, states, relationships to assistive tech) from what it does not do (focus management, keyboard behavior, correct interaction logic), concluding ARIA is declarative description plus manual behavior owed by the developer.",
-      expectedConcepts: [
-        "ARIA affects the a11y tree only",
-        "no behavior for free",
-        "focus and keyboard still manual",
-      ],
-      referenceAnswer:
-        "ARIA changes how the widget is *described* in the accessibility tree — roles, states, and relationships. It contributes zero behavior: no focus management, no key handling, no interaction logic. A custom listbox with role=listbox and aria-selected is still unfocusable divs until you implement arrow-key navigation and roving tabindex. ARIA is half the contract; JavaScript owes the other half.",
-    },
-    {
-      type: "problem_solving" as QuestionType,
-      text: "Design the accessible-name strategy for a large app with hundreds of icon buttons and form fields, so individual fixes don't rely on memory.",
-      maxScore: 10,
-      criteria:
-        "The answer must prefer systematic defaults: visible text or aria-label conventions standardized in a shared Icon button component; inputs paired with <label for> (or wrapping) enforced by lint rules; testing via automated a11y scans checking for unnamed controls.",
-      expectedConcepts: [
-        "shared components encode defaults",
-        "label association for inputs",
-        "lint/CI enforcement",
-        "automated a11y scanning",
-      ],
-      referenceAnswer:
-        "Encode the rule once: an IconButton component whose required label prop renders aria-label (or hidden text), making the unnamed case a type error; inputs always paired via <label htmlFor> in a FormField component. Enforce with eslint-plugin-jsx-a11y and an axe scan in CI that fails on controls with empty accessible names — so compliance is structural, not per-PR vigilance.",
-    },
-  ],
-};
-
-const mockArticles: MockArticle[] = [browserRendering, howLlmsWork, semanticHtml];
-
-function hash(seed: string): number {
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) | 0;
-  return Math.abs(h);
-}
-
-/**
- * Builds a GeneratedChallenge for the assigned curriculum topic.
- * The first three lessons have dedicated article bodies; other topics reuse
- * a canned body with correct lesson metadata (clearly placeholder content).
- */
-export function pickMockChallenge(topic: CurriculumTopic) {
-  const dedicated = dedicatedArticleFor(topic.name);
-  const article = dedicated ?? mockArticles[hash(topic.name) % mockArticles.length];
-
-  return {
-    title: topic.title,
-    description: dedicated?.description ?? topic.summary,
-    category: topic.name,
-    difficulty: article.difficulty,
-    readingMinutes: article.readingMinutes,
-    contentMd: article.contentMd,
-    keyLearningPoints: dedicated?.keyLearningPoints ?? topic.concepts.slice(0, 4),
-    questions: article.questions,
-  };
-}
-
-function dedicatedArticleFor(topicName: string): MockArticle | null {
-  const map: Record<string, MockArticle> = {
-    "How the Browser Renders a Page": browserRendering,
-    "How LLMs Work": howLlmsWork,
-    "Semantic HTML and Accessibility": semanticHtml,
-  };
-  return map[topicName] ?? null;
-}
+const mockBriefings: MockBriefing[] = [agentBriefing, consensusBriefing, renderingBriefing];
 
 /** Deterministic 0..max score derived from identity + question. */
 export function mockScore(seed: string, max: number): number {
-  return Math.abs(hash(seed)) % (max + 1);
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash) % (max + 1);
 }
 
 const FEEDBACK_HIGH = [
-  "Strong answer — you applied the concepts correctly and addressed every criterion. Try adding a concrete example from your own stack next time.",
-  "Excellent reasoning. You covered the expected concepts and the trade-offs. The evaluation criteria were fully met.",
-  "Very good. Your explanation shows real understanding rather than recall. One nuance was missing but the core is solid.",
+  "Strong answer — you applied the concepts correctly and addressed every criterion.",
+  "Excellent reasoning. You covered the expected concepts and the trade-offs.",
+  "Very good — real understanding rather than recall. One nuance was missing.",
 ];
 
 const FEEDBACK_MID = [
-  "Decent answer. You addressed the main idea but missed an important concept — revisit the key learning points for what's missing.",
-  "Partially correct. The core intuition is there, but a key mechanism is unexplained. Focus on the 'why', not just the 'what'.",
-  "You restated parts of the article correctly but didn't apply the concept to the scenario as asked.",
+  "Decent answer, but an important concept is missing — revisit the key learning points.",
+  "Partially correct. The core intuition is there; a key mechanism is unexplained.",
+  "You restated the briefing without applying the concept to the scenario.",
 ];
 
 const FEEDBACK_LOW = [
-  "The answer misses the main concept. Reread the section on the core mechanism and try explaining it in your own words.",
-  "This looks like recall of the article rather than understanding. Focus on why the mechanism behaves the way it does.",
-  "The response shows a fundamental misunderstanding of the concept. Review the key learning points before the next challenge.",
+  "The answer misses the main concept — reread the deep dive's mechanism section.",
+  "This looks like recall rather than understanding. Focus on why the mechanism behaves as it does.",
+  "The response shows a fundamental misunderstanding of the concept.",
 ];
 
 export function mockFeedback(seed: string, score: number, max: number): string {
   const ratio = max > 0 ? score / max : 0;
   const pool = ratio >= 0.75 ? FEEDBACK_HIGH : ratio >= 0.4 ? FEEDBACK_MID : FEEDBACK_LOW;
-  return pool[Math.abs(hash(seed)) % pool.length];
+  return pool[Math.abs(mockScore(seed, pool.length)) % pool.length];
+}
+
+export function pickMockChallenge(date: string, briefingCount: number): GeneratedChallenge {
+  const briefing = mockBriefings[briefingCount % mockBriefings.length];
+  void date;
+  return {
+    ...briefing,
+    // Align the mock's deep-dive label with the real rotation for coherence.
+    category: briefing.category,
+    questions: briefing.questions,
+  };
+}
+
+/** Exposed for tests/seed to mirror the real deep-dive rotation. */
+export function mockDeepDiveTopic(briefingCount: number): string {
+  return deepDiveTopic(briefingCount);
 }

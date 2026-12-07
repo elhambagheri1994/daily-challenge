@@ -14,21 +14,42 @@ import {
   updateChallenge,
   type ChallengeInput,
 } from "@/lib/challenges/service";
-import { retryFailedEvaluation } from "@/lib/submissions/service";
+import { retryFailedSubmission } from "@/lib/submissions/service";
 
 /**
  * Admin mutations. Every action re-checks the role server-side (guards.ts) —
  * layout gating alone is never trusted.
  */
 
-const questionInputSchema = z.object({
-  type: z.enum(["conceptual", "application", "critical_thinking", "problem_solving"]),
-  text: z.string().min(10),
-  maxScore: z.coerce.number().int().min(1).max(50),
-  criteria: z.string().min(10),
-  expectedConcepts: z.array(z.string().min(1)).min(1),
-  referenceAnswer: z.string().nullable(),
-});
+const questionInputSchema = z
+  .object({
+    type: z.enum(["conceptual", "application", "critical_thinking", "problem_solving"]),
+    format: z.enum(["multiple_choice", "multi_select", "short_answer"]),
+    text: z.string().min(10),
+    maxScore: z.coerce.number().int().min(1).max(50),
+    criteria: z.string().min(10),
+    expectedConcepts: z.array(z.string().min(1)).min(1),
+    referenceAnswer: z.string().nullable(),
+    options: z.array(z.string().min(1)).nullable(),
+    correctIndices: z.array(z.number().int()).nullable(),
+  })
+  .superRefine((q, ctx) => {
+    if (q.format === "short_answer") return;
+    const optionCount = q.options?.length ?? 0;
+    const correct = q.correctIndices ?? [];
+    if (optionCount < 2) {
+      ctx.addIssue({ code: "custom", message: "Objective questions need at least 2 options." });
+    }
+    if (correct.some((i) => i < 0 || i >= optionCount)) {
+      ctx.addIssue({ code: "custom", message: "Correct index out of range." });
+    }
+    if (q.format === "multiple_choice" && correct.length !== 1) {
+      ctx.addIssue({ code: "custom", message: "Single-choice needs exactly 1 correct option." });
+    }
+    if (q.format === "multi_select" && correct.length < 2) {
+      ctx.addIssue({ code: "custom", message: "Multi-select needs at least 2 correct options." });
+    }
+  });
 
 const challengeFormSchema = z.object({
   title: z.string().min(5).max(200),
@@ -183,7 +204,7 @@ export async function retryEvaluationAction(formData: FormData): Promise<void> {
   const submissionId = String(formData.get("submissionId") ?? "");
   if (!submissionId) return;
   try {
-    await retryFailedEvaluation(submissionId);
+    await retryFailedSubmission(submissionId);
   } catch (error) {
     console.error("retryEvaluationAction failed", error);
   }

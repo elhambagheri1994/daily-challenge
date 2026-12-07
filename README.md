@@ -1,9 +1,12 @@
-# Daily Challenge
+# Daily Challenge — Engineering Intelligence
 
-A minimal, AI-powered daily learning challenge platform for a software engineering team.
-Every day a new challenge is published: an educational article plus deep comprehension
-questions. Participants submit free-text answers, an AI evaluates them against explicit
-criteria, and everyone can see the public leaderboard and per-challenge results.
+A minimal, AI-powered daily learning platform for a software engineering team.
+Every publishing day (Saturday–Wednesday) the app publishes an **Engineering
+Intelligence briefing** — a teaching radar of 3–5 stories, one technical deep
+dive (rotating through eight areas), and one production lesson — followed by a
+short objective quiz: single-choice and multi-select (checkbox) questions.
+Scoring is instant and deterministic, and everyone can see the public
+leaderboard and per-challenge results.
 
 ## Stack
 
@@ -25,9 +28,9 @@ pnpm install
 cp .env.example .env.local
 # set: DATABASE_URL (any Postgres) and keep DEV_FALLBACKS=true
 pnpm db:push     # create tables
-pnpm db:seed     # seed past challenges + evaluated submissions (mock AI)
+pnpm db:seed     # seed recent briefings + scored submissions (mock AI)
 pnpm dev
-# `pnpm db:seed --reset` wipes demo data and re-seeds from curriculum Lesson 1
+# `pnpm db:seed --reset` wipes demo data and re-seeds briefings on valid days
 ```
 
 With `DEV_FALLBACKS=true`:
@@ -42,33 +45,41 @@ The app is otherwise fully wired for the real services: add keys to `.env.local`
 
 ## How it works
 
-### Challenge lifecycle
+### Briefing lifecycle
 
 1. **Vercel Cron** (`30 0 * * *` UTC) calls `GET /api/cron/generate-challenge`
-   (secured by `Authorization: Bearer $CRON_SECRET`). It generates **tomorrow's**
-   challenge via AI and stores it as `scheduled`. Idempotent.
+   (secured by `Authorization: Bearer $CRON_SECRET`). It generates the **next
+   publishing day's** briefing via AI and stores it as `scheduled`. Idempotent,
+   and skips generation when the next day is Thursday/Friday (the briefing
+   publishes Saturday–Wednesday only).
 2. On any read of today's/home page, `ensurePublishedChallenges()` flips
    `scheduled → published` when the date arrives — no second cron.
 3. Submissions close at **23:59 UTC** of the publish date; results pages appear
-   once the day has ended.
+   once the day has ended. On Thursday/Friday the home page shows the latest
+   briefing with a "weekly break" notice.
 
 ### AI layer (`src/lib/ai/`)
 
-- **Curriculum-driven, not random** (`curriculum.ts`): challenges follow a fixed,
-  ordered course of two tracks — frontend and AI — alternating daily. The
-  generator picks the next not-yet-covered topic, feeds the previous lessons'
-  key points into the prompt so each article explicitly builds on them, and
-  ends with a preview of the next lesson.
+- **Engineering radar, not random topics** (`radar.ts` + the generator prompt):
+  a teaching briefing with a 40/40/20 topic mix (AI engineering / software
+  engineering / frontend), a deep-dive that rotates through eight areas, a
+  production lesson, and a no-repeat window over the last 7 briefings.
+  With an `:online` model (OpenRouter web-search suffix) it selects real news;
+  without one it teaches timeless concepts — it is instructed never to
+  fabricate news or URLs.
+- **Objective scoring** — quizzes are single-choice and multi-select questions,
+  scored deterministically in code (`src/lib/submissions/service.ts`): exact
+  pick for single choice; partial credit for checkboxes (correct picks earn a
+  share, wrong picks cancel one). Zero AI calls, instant results. A
+  `short_answer` format exists for admin-authored challenges (AI-evaluated).
 - One OpenRouter account, three model slots: `AI_GENERATION_MODEL` (primary),
-  `AI_FALLBACK_MODEL`, `AI_EVALUATION_MODEL` (defaults to the fallback to save quota).
-  Free models churn — swap them in `.env.local` without code changes.
+  `AI_FALLBACK_MODEL`, `AI_EVALUATION_MODEL`. Free models churn — swap them in
+  `.env.local` without code changes.
 - Structured-output robustness ladder (`generate.ts`):
   `generateObject` → plain-JSON prompt + extract → one repair round against the
   zod errors → whole ladder retried on the fallback model.
 - In-process global rate limiter (`ratelimit.ts`) matching OpenRouter's free tier
   (~20 req/min, ~50 req/day, account-wide).
-- **One evaluation call per submission** (all questions batched); scores are clamped
-  to `[0, maxScore]` in code — model output is never trusted.
 
 ### Ranking (`src/lib/leaderboard/queries.ts`)
 

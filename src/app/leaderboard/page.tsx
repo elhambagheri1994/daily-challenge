@@ -2,6 +2,8 @@ import Link from "next/link";
 import { after, connection } from "next/server";
 import { Medal, Trophy } from "lucide-react";
 
+import { Podium } from "@/components/podium";
+import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -65,12 +67,15 @@ export default async function LeaderboardPage({
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
+      <header className="bg-hero animate-fade-up -mx-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl px-4 py-6">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-            <Trophy className="size-6 text-primary" /> Leaderboard
+          <h1 className="flex items-center gap-2 text-3xl font-bold tracking-tight">
+            <span className="bg-brand-gradient flex size-10 items-center justify-center rounded-xl text-white shadow-lg shadow-primary/30">
+              <Trophy className="size-5" />
+            </span>
+            <span className="text-gradient">Leaderboard</span>
           </h1>
-          <p className="text-sm text-muted-foreground">{subtitle}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
         </div>
         <nav className="flex gap-1 rounded-lg bg-muted p-1">
           {RANGES.map((r) => (
@@ -78,9 +83,9 @@ export default async function LeaderboardPage({
               key={r.key}
               href={`/leaderboard?range=${r.key}${r.key === "daily" ? `&date=${date}` : ""}`}
               className={cn(
-                "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                "rounded-md px-3 py-1.5 text-sm font-medium transition-all",
                 range === r.key
-                  ? "bg-background shadow-sm"
+                  ? "bg-background text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
@@ -90,9 +95,20 @@ export default async function LeaderboardPage({
         </nav>
       </header>
 
-      <Card>
+      {entries.length > 1 && (
+        <Podium
+          entries={entries.slice(0, 3).map((e) => ({
+            rank: e.rank,
+            displayName: e.displayName,
+            totalScore: e.totalScore,
+            subtitle: `${e.completed} completed · avg ${e.averageScore}`,
+          }))}
+        />
+      )}
+
+      <Card className="animate-fade-up delay-2">
         <CardHeader>
-          <CardTitle className="text-base">
+          <CardTitle className="text-sm font-normal text-muted-foreground">
             Ranked by total score, then completed challenges, then earliest submission
           </CardTitle>
         </CardHeader>
@@ -112,28 +128,35 @@ export default async function LeaderboardPage({
                   <TableHead className="text-right">Avg</TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody>
+                <TableBody>
                 {entries.map((entry) => (
                   <TableRow
                     key={entry.userId}
-                    className={cn(user?.userId === entry.userId && "bg-primary/[0.04]")}
+                    className={cn(
+                      "transition-colors",
+                      user?.userId === entry.userId &&
+                        "bg-primary/[0.06] hover:bg-primary/[0.08]"
+                    )}
                   >
                     <TableCell>
                       {entry.rank <= 3 ? (
                         <Medal className={`size-5 ${MEDAL_COLORS[entry.rank - 1]}`} />
                       ) : (
-                        <span className="text-muted-foreground">{entry.rank}</span>
+                        <span className="text-sm text-muted-foreground">{entry.rank}</span>
                       )}
                     </TableCell>
                     <TableCell>
-                      <span className="font-medium">{entry.displayName}</span>
-                      {user?.userId === entry.userId && (
-                        <Badge variant="secondary" className="ml-2">
-                          you
-                        </Badge>
-                      )}
+                      <span className="flex items-center gap-2.5">
+                        <Avatar name={entry.displayName} className="size-7" />
+                        <span className="font-medium">{entry.displayName}</span>
+                        {user?.userId === entry.userId && (
+                          <Badge className="bg-brand-gradient border-transparent text-[10px]">
+                            you
+                          </Badge>
+                        )}
+                      </span>
                     </TableCell>
-                    <TableCell className="text-right font-semibold tabular-nums">
+                    <TableCell className="text-right font-bold tabular-nums">
                       {entry.totalScore}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{entry.completed}</TableCell>

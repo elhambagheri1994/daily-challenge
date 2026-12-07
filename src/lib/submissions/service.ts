@@ -17,8 +17,12 @@ import { analyticsEvents } from "@/lib/analytics/events";
 import { addDaysUTC, isSubmissionOpen } from "@/lib/dates";
 
 /**
- * Submission + evaluation flow. Scoring and ranking live here and in the
- * leaderboard queries — never in the client.
+ * Submission + scoring flow.
+ *
+ * Objective questions (single choice + multi-select checkboxes) are scored
+ * deterministically in code — no AI involved. Short answers (admin-authored
+ * only) go through the AI evaluator. Scoring and ranking live here and in
+ * the leaderboard queries — never in the client.
  */
 
 export class SubmissionError extends Error {}
@@ -29,10 +33,18 @@ export type SubmitResult = {
   totalScore?: number;
 };
 
+export type IncomingAnswer = {
+  questionId: string;
+  /** Objective formats: selected option indices. */
+  selectedOptions?: number[];
+  /** Short answer text. */
+  responseText?: string;
+};
+
 export async function submitAnswers(input: {
   userId: string;
   challenge: Challenge;
-  answers: { questionId: string; responseText: string }[];
+  answers: IncomingAnswer[];
 }): Promise<SubmitResult> {
   const { userId, challenge } = input;
 
@@ -45,17 +57,33 @@ export async function submitAnswers(input: {
     .from(questions)
     .where(eq(questions.challengeId, challenge.id));
 
-  const validQuestionIds = new Set(challengeQuestions.map((q) => q.id));
   if (input.answers.length === 0) {
     throw new SubmissionError("No answers provided.");
   }
+
+  const questionsById = new Map(challengeQuestions.map((q) => [q.id, q]));
+  const validated: { question: Question; answer: IncomingAnswer }[] = [];
   for (const answer of input.answers) {
-    if (!validQuestionIds.has(answer.questionId)) {
+    const question = questionsById.get(answer.questionId);
+    if (!question) {
       throw new SubmissionError("Unknown question in submission.");
     }
-    if (answer.responseText.trim().length < 2) {
-      throw new SubmissionError("Answers must not be empty.");
+    if (question.format === "short_answer") {
+      if (!answer.responseText || answer.responseText.trim().length < 2) {
+        throw new SubmissionError("Answers must not be empty.");
+      }
+    } else {
+      const selected = answer.selectedOptions ?? [];
+      const optionCount = question.options?.length ?? 0;
+      if (
+        selected.length === 0 ||
+        selected.some((i) => !Number.isInteger(i) || i < 0 || i >= optionCount) ||
+        (question.format === "multiple_choice" && selected.length !== 1)
+      ) {
+        throw new SubmissionError("Invalid option selection.");
+      }
     }
+    validated.push({ question, answer });
   }
 
   const existing = await db.query.submissions.findFirst({
@@ -74,10 +102,11 @@ export async function submitAnswers(input: {
       .returning();
 
     await tx.insert(answers).values(
-      input.answers.map((a) => ({
+      validated.map(({ question, answer }) => ({
         submissionId: submission.id,
-        questionId: a.questionId,
-        responseText: a.responseText,
+        questionId: question.id,
+        responseText: readableResponse(question, answer),
+        selectedOptions: question.format === "short_answer" ? null : (answer.selectedOptions ?? []),
       }))
     );
 
@@ -87,26 +116,126 @@ export async function submitAnswers(input: {
   capture({
     event: analyticsEvents.answerSubmitted,
     distinctId: userId,
-    properties: { challengeId: challenge.id, answerCount: input.answers.length },
+    properties: { challengeId: challenge.id, answerCount: validated.length },
   });
 
-  // 2. Evaluate (AI call happens outside the insert transaction).
+  // 2. Score: deterministic for objective formats, AI only for short answers.
   try {
-    const scored = await evaluateSubmission({
-      seed: `${userId}:${challenge.id}`,
-      questions: challengeQuestions,
-      answers: input.answers,
+    const scored = await scoreSubmission({
+      userId,
+      challenge,
+      challengeQuestions,
+      submissionId,
     });
     await persistEvaluation(submissionId, challenge, userId, challengeQuestions, scored);
     return { submissionId, status: "evaluated", totalScore: sumScores(scored) };
   } catch (error) {
-    console.error("Evaluation failed", error);
+    console.error("Scoring failed", error);
     await db
       .update(submissions)
       .set({ status: "failed" })
       .where(eq(submissions.id, submissionId));
     return { submissionId, status: "failed" };
   }
+}
+
+/** The text stored (and shown publicly) for a participant's answer. */
+function readableResponse(question: Question, answer: IncomingAnswer): string {
+  if (question.format === "short_answer") {
+    return answer.responseText?.trim() ?? "";
+  }
+  return (answer.selectedOptions ?? [])
+    .map((i) => question.options?.[i] ?? `option ${i + 1}`)
+    .join("; ");
+}
+
+type ScoredAnswer = { questionId: string; score: number; feedback: string };
+
+async function scoreSubmission(input: {
+  userId: string;
+  challenge: Challenge;
+  challengeQuestions: Question[];
+  submissionId: string;
+}): Promise<ScoredAnswer[]> {
+  const { userId, challenge, challengeQuestions, submissionId } = input;
+
+  const rows = await db.select().from(answers).where(eq(answers.submissionId, submissionId));
+  const byQuestion = new Map(challengeQuestions.map((q) => [q.id, q]));
+
+  const scored: ScoredAnswer[] = [];
+  const shortToEvaluate: { question: Question; answer: Answer }[] = [];
+
+  for (const row of rows) {
+    const question = byQuestion.get(row.questionId);
+    if (!question) continue;
+
+    if (question.format === "short_answer") {
+      shortToEvaluate.push({ question, answer: row });
+      continue;
+    }
+    scored.push(scoreObjective(question, row.selectedOptions ?? []));
+  }
+
+  if (shortToEvaluate.length > 0) {
+    const evaluated = await evaluateSubmission({
+      seed: `${userId}:${challenge.id}`,
+      questions: shortToEvaluate.map(({ question }) => ({
+        id: question.id,
+        position: question.position,
+        type: question.type,
+        text: question.text,
+        maxScore: question.maxScore,
+        criteria: question.criteria,
+        expectedConcepts: question.expectedConcepts,
+        referenceAnswer: question.referenceAnswer,
+      })),
+      answers: shortToEvaluate.map(({ question, answer }) => ({
+        questionId: question.id,
+        responseText: answer.responseText,
+      })),
+    });
+    scored.push(...evaluated);
+  }
+
+  return scored;
+}
+
+/** Deterministic scoring for single-choice and multi-select questions. */
+function scoreObjective(question: Question, selected: number[]): ScoredAnswer {
+  const correct = question.correctIndices ?? [];
+  const explanation = question.referenceAnswer ?? "";
+  const options = question.options ?? [];
+
+  const isExact =
+    selected.length === correct.length && correct.every((c) => selected.includes(c));
+
+  if (question.format === "multiple_choice") {
+    const right = isExact;
+    return {
+      questionId: question.id,
+      score: right ? question.maxScore : 0,
+      feedback: right
+        ? `Correct — ${explanation}`
+        : `Not quite. The correct answer is “${options[correct[0]] ?? "?"}”. ${explanation}`,
+    };
+  }
+
+  // multi_select: partial credit — each correct selection earns a share,
+  // each wrong selection cancels one; floored at zero.
+  const correctChosen = selected.filter((s) => correct.includes(s)).length;
+  const wrongChosen = selected.length - correctChosen;
+  const ratio = correct.length > 0 ? (correctChosen - wrongChosen) / correct.length : 0;
+  const score = Math.max(0, Math.round(question.maxScore * ratio));
+
+  const correctList = correct.map((i) => options[i]).filter(Boolean).join("; ");
+  if (isExact) {
+    return { questionId: question.id, score: question.maxScore, feedback: `Correct — ${explanation}` };
+  }
+  const prefix =
+    score > 0
+      ? `Partially correct. The correct answers are: ${correctList}.`
+      : `The correct answers were: ${correctList}.`;
+  return { questionId: question.id, score, feedback: `${prefix} ${explanation}` };
 }
 
 function sumScores(scored: { score: number }[]): number {
@@ -123,7 +252,7 @@ async function persistEvaluation(
   const maxByQuestion = new Map(challengeQuestions.map((q) => [q.id, q.maxScore]));
   const complete = new Set(scored.map((s) => s.questionId)).size === challengeQuestions.length;
   if (!complete) {
-    throw new Error("Evaluation did not cover every question");
+    throw new Error("Scoring did not cover every question");
   }
 
   const now = new Date();
@@ -373,9 +502,56 @@ export async function getUserAllTimeRank(userId: string): Promise<number> {
   return (ahead?.value ?? 0) + 1;
 }
 
-/** Retry evaluation for a failed submission (admin action). */
-export async function retryFailedEvaluation(submissionId: string): Promise<void> {
+/**
+ * Score + persist any stored submission by id. Used by retry (admin) and the
+ * seed script so demo data goes through the exact production scoring path.
+ */
+export async function scoreStoredSubmission(submissionId: string): Promise<void> {
   const submission = await db.query.submissions.findFirst({
+    where: eq(submissions.id, submissionId),
+  });
+  if (!submission) throw new SubmissionError("Submission not found.");
+
+  const challenge = await db.query.challenges.findFirst({
+    where: eq(challenges.id, submission.challengeId),
+  });
+  if (!challenge) throw new SubmissionError("Challenge not found.");
+
+  const challengeQuestions = await db
+    .select()
+    .from(questions)
+    .where(eq(questions.challengeId, challenge.id));
+
+  await db
+    .update(submissions)
+    .set({ status: "evaluating" })
+    .where(eq(submissions.id, submissionId));
+
+  try {
+    const scored = await scoreSubmission({
+      userId: submission.participantId,
+      challenge,
+      challengeQuestions,
+      submissionId,
+    });
+    await persistEvaluation(
+      submissionId,
+      challenge,
+      submission.participantId,
+      challengeQuestions,
+      scored
+    );
+  } catch (error) {
+    await db
+      .update(submissions)
+      .set({ status: "failed" })
+      .where(eq(submissions.id, submissionId));
+    throw error;
+  }
+}
+
+/** Retry scoring for a failed submission (admin action). */
+export async function retryFailedSubmission(submissionId: string): Promise<void> {  const submission = await db.query.submissions.findFirst({
     where: eq(submissions.id, submissionId),
   });
   if (!submission || submission.status !== "failed") {
@@ -392,24 +568,17 @@ export async function retryFailedEvaluation(submissionId: string): Promise<void>
     .from(questions)
     .where(eq(questions.challengeId, challenge.id));
 
-  const submissionAnswers = await db
-    .select()
-    .from(answers)
-    .where(eq(answers.submissionId, submissionId));
-
   await db
     .update(submissions)
     .set({ status: "evaluating" })
     .where(eq(submissions.id, submissionId));
 
   try {
-    const scored = await evaluateSubmission({
-      seed: `${submission.participantId}:${challenge.id}`,
-      questions: challengeQuestions,
-      answers: submissionAnswers.map((a) => ({
-        questionId: a.questionId,
-        responseText: a.responseText,
-      })),
+    const scored = await scoreSubmission({
+      userId: submission.participantId,
+      challenge,
+      challengeQuestions,
+      submissionId,
     });
     await persistEvaluation(
       submissionId,

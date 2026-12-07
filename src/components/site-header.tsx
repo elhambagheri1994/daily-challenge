@@ -19,9 +19,11 @@ export async function SiteHeader() {
   return (
     <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
       <div className="mx-auto flex h-14 max-w-4xl items-center gap-4 px-4">
-        <Link href="/" className="flex items-center gap-2 font-semibold">
-          <CalendarDays className="size-5 text-primary" />
-          <span>Daily Challenge</span>
+        <Link href="/" className="flex items-center gap-2.5 font-semibold">
+          <span className="bg-brand-gradient flex size-8 items-center justify-center rounded-lg text-white shadow-md shadow-primary/25">
+            <CalendarDays className="size-4.5" />
+          </span>
+          <span className="text-gradient">Daily Challenge</span>
         </Link>
         <nav className="ml-auto flex items-center gap-1">
           <Button asChild variant="ghost" size="sm">

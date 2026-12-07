@@ -6,6 +6,18 @@ import { addDaysUTC, todayUTC } from "@/lib/dates";
 
 export const metadata = { title: "New Challenge · Admin" };
 
+const EMPTY_QUESTION: FormValues["questions"][number] = {
+  type: "conceptual",
+  format: "multiple_choice",
+  text: "",
+  maxScore: 10,
+  criteria: "",
+  expectedConcepts: [],
+  referenceAnswer: null,
+  options: ["", "", "", ""],
+  correctIndices: [0],
+};
+
 const EMPTY_FORM: FormValues = {
   title: "",
   description: "",
@@ -15,16 +27,7 @@ const EMPTY_FORM: FormValues = {
   publishDate: addDaysUTC(todayUTC(), 1),
   contentMd: "",
   keyLearningPoints: "",
-  questions: [
-    {
-      type: "conceptual",
-      text: "",
-      maxScore: 10,
-      criteria: "",
-      expectedConcepts: [],
-      referenceAnswer: null,
-    },
-  ],
+  questions: [{ ...EMPTY_QUESTION }],
 };
 
 export default function NewChallengePage() {

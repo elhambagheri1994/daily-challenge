@@ -1,9 +1,10 @@
 /**
- * Seed the database with realistic data using the mock AI service:
- * 3 past published challenges + today's challenge, participants, and
- * evaluated submissions. Idempotent — safe to run repeatedly.
+ * Seed the database with realistic data using the mock AI:
+ * recent briefings on valid publishing days (Sat–Wed only), participants,
+ * and submissions scored through the exact production pipeline.
+ * Idempotent — safe to run repeatedly. `--reset` wipes demo data first.
  *
- * Run: pnpm tsx src/db/seed.ts   (requires DATABASE_URL, works with mock AI)
+ * Run: pnpm db:seed [--reset]   (requires DATABASE_URL; works with mock AI)
  */
 
 import "./load-env";
@@ -13,8 +14,9 @@ import { eq } from "drizzle-orm";
 import { db } from "./index";
 import { answers, challenges, participants, questions, submissions } from "./schema";
 import { generateChallengeForDate } from "@/lib/ai/challenge-generator";
-import { evaluateSubmission } from "@/lib/ai/evaluate";
+import { isBriefingDay } from "@/lib/ai/radar";
 import { addDaysUTC, todayUTC } from "@/lib/dates";
+import { scoreStoredSubmission } from "@/lib/submissions/service";
 
 const SEED_USERS = [
   { id: "dev-alice", displayName: "Alice Chen" },
@@ -23,6 +25,26 @@ const SEED_USERS = [
   { id: "dev-dave", displayName: "Dave Miller" },
   { id: "dev-erin", displayName: "Erin Sato" },
 ];
+
+/** The N most recent briefing days strictly before `date` (Thu/Fri skipped). */
+function recentBriefingDays(date: string, count: number): string[] {
+  const days: string[] = [];
+  let cursor = date;
+  while (days.length < count) {
+    cursor = addDaysUTC(cursor, -1);
+    if (isBriefingDay(cursor)) days.push(cursor);
+  }
+  return days; // oldest first
+}
+
+/** Next upcoming briefing day strictly after `date`. */
+function nextBriefingDay(date: string): string {
+  let cursor = date;
+  do {
+    cursor = addDaysUTC(cursor, 1);
+  } while (!isBriefingDay(cursor));
+  return cursor;
+}
 
 async function insertGeneratedChallenge(date: string, status: "published" | "scheduled") {
   const generated = await generateChallengeForDate(date);
@@ -47,16 +69,49 @@ async function insertGeneratedChallenge(date: string, status: "published" | "sch
       challengeId: challenge.id,
       position: index,
       type: q.type,
+      format: q.format,
       text: q.text,
       maxScore: q.maxScore,
       criteria: q.criteria,
       expectedConcepts: q.expectedConcepts,
       referenceAnswer: q.referenceAnswer,
+      options: q.options,
+      correctIndices: q.correctIndices,
     }))
   );
 
-  console.log(`  ✓ challenge ${date}: "${generated.title}" (${status})`);
+  console.log(`  ✓ briefing ${date}: "${generated.title}" (${status})`);
   return challenge;
+}
+
+/** Picks objective selections (and short-answer text) per participant effort. */
+function buildAnswer(question: typeof questions.$inferSelect, effort: number) {
+  if (question.format === "short_answer") {
+    return {
+      responseText:
+        "The mechanism is positional, so only the affected neighborhood changes; I'd also weigh the trade-off in how redistribution lands.",
+      selectedOptions: null as number[] | null,
+    };
+  }
+  const correct = question.correctIndices ?? [];
+  const options = question.options ?? [];
+
+  // effort 0..1: high effort mostly picks the full correct set; low effort
+  // mixes in wrong options or misses correct ones.
+  const selected: number[] = [];
+  for (const index of correct) {
+    if (Math.random() < 0.3 + effort * 0.8) selected.push(index);
+  }
+  const wrong = options.map((_, i) => i).filter((i) => !correct.includes(i));
+  if (wrong.length > 0 && Math.random() > 0.35 + effort * 0.6) {
+    selected.push(wrong[Math.floor(Math.random() * wrong.length)]);
+  }
+  const unique = [...new Set(selected.length > 0 ? selected : [correct[0] ?? 0])];
+
+  return {
+    responseText: unique.map((i) => options[i]).join("; "),
+    selectedOptions: unique,
+  };
 }
 
 async function createSubmission(
@@ -69,85 +124,46 @@ async function createSubmission(
     .from(questions)
     .where(eq(questions.challengeId, challengeId));
 
-  // Vary participation and effort to make the leaderboard interesting.
-  const effort = [0.9, 0.75, 0.6, 0.45, 0.3][participantIndex % 5];
-  const attempt = [
-    "The core mechanism is that ownership is positional, so only the affected neighborhood changes. I'd also note the trade-off in how redistribution lands on neighbors.",
-    "It works because the sort order maps to the ring positions; keys between the old and new owner move. Without virtual nodes the neighbor takes everything.",
-    "The main idea is locality of the remapping. I think the expected concepts are covered: modulus, ring positions, and the 1/N movement.",
-    "Restating the article: consistent hashing places nodes on a ring and only K/N keys move when a node joins or leaves.",
-    "I am not sure but I think it is about hashing things onto a circle and modulo arithmetic distributing keys evenly.",
-  ][participantIndex % 5];
+  const effort = [0.9, 0.75, 0.6, 0.45, 0.25][participantIndex % 5];
 
   const [submission] = await db
     .insert(submissions)
     .values({ challengeId, participantId: userId, status: "evaluating" })
     .returning();
 
-  const responseByQuestion = new Map(
-    challengeQuestions.map((q, i) => [
-      q.id,
-      i % 2 === 0 ? attempt : `${attempt} (applying this to question ${q.position + 1} in our stack.)`,
-    ])
-  );
-
   await db.insert(answers).values(
-    challengeQuestions.map((q) => ({
+    challengeQuestions.map((question) => ({
       submissionId: submission.id,
-      questionId: q.id,
-      responseText: responseByQuestion.get(q.id) ?? attempt,
+      questionId: question.id,
+      ...buildAnswer(question, effort),
     }))
   );
 
-  const scored = await evaluateSubmission({
-    seed: `${userId}:${challengeId}:${participantIndex}`,
-    questions: challengeQuestions,
-    answers: challengeQuestions.map((q) => ({
-      questionId: q.id,
-      responseText: responseByQuestion.get(q.id) ?? "",
-    })),
-  });
+  // Score through the exact production pipeline (deterministic for MC/multi).
+  await scoreStoredSubmission(submission.id);
 
-  // Simulate effort variance: scale the deterministic scores.
-  const adjusted = scored.map((s) => {
-    const max = challengeQuestions.find((q) => q.id === s.questionId)!.maxScore;
-    return { ...s, score: Math.max(0, Math.min(max, Math.round(s.score * effort))) };
-  });
-
-  const now = new Date();
-  for (const item of adjusted) {
-    await db
-      .update(answers)
-      .set({ score: item.score, feedback: item.feedback, evaluatedAt: now })
-      .where(eq(answers.submissionId, submission.id));
-  }
-  const totalScore = adjusted.reduce((sum, s) => sum + s.score, 0);
-  await db
-    .update(submissions)
-    .set({ status: "evaluated", totalScore, evaluatedAt: now })
+  const [row] = await db
+    .select({ totalScore: submissions.totalScore })
+    .from(submissions)
     .where(eq(submissions.id, submission.id));
-
-  console.log(`    ✓ ${userId}: ${totalScore} pts`);
+  console.log(`    ✓ ${userId}: ${row?.totalScore ?? 0} pts (effort ${(effort * 100) | 0}%)`);
 }
 
 async function main() {
   const reset = process.argv.includes("--reset");
 
   if (reset) {
-    console.log("Resetting demo data (challenges + submissions + streaks)…");
+    console.log("Resetting demo data (briefings + submissions + streaks)…");
     // questions/answers/submissions cascade from challenges.
     await db.delete(challenges);
-    await db
-      .update(participants)
-      .set({ currentStreak: 0, longestStreak: 0 });
+    await db.update(participants).set({ currentStreak: 0, longestStreak: 0 });
   }
 
   console.log("Seeding…");
 
-  // Idempotency: skip when seeded already (unless --reset was passed).
   const existing = await db.query.challenges.findFirst();
   if (existing) {
-    console.log("Challenges already exist — nothing to do.");
+    console.log("Briefings already exist — nothing to do.");
     return;
   }
 
@@ -157,27 +173,28 @@ async function main() {
     .onConflictDoNothing();
 
   const today = todayUTC();
-  const pastDates = [3, 2, 1].map((n) => addDaysUTC(today, -n));
+  const pastDays = recentBriefingDays(today, 3);
 
-  for (const date of pastDates) {
+  for (const date of pastDays) {
     const challenge = await insertGeneratedChallenge(date, "published");
-    // Everyone participates on older days except a couple of skips.
-    const participantsToday = SEED_USERS.filter(
-      (_, i) => i < 4 || date === pastDates[2]
-    );
+    const participantsToday = SEED_USERS.filter((_, i) => i < 4 || date === pastDays[2]);
     for (let i = 0; i < participantsToday.length; i++) {
       await createSubmission(challenge.id, participantsToday[i].id, i + date.length);
     }
   }
 
-  const todayChallenge = await insertGeneratedChallenge(today, "published");
-  // A couple of people already submitted today.
-  for (let i = 1; i < 3; i++) {
-    await createSubmission(todayChallenge.id, SEED_USERS[i].id, i);
+  // Today: only publish + accept submissions on valid briefing days.
+  if (isBriefingDay(today)) {
+    const todayChallenge = await insertGeneratedChallenge(today, "published");
+    for (let i = 1; i < 3; i++) {
+      await createSubmission(todayChallenge.id, SEED_USERS[i].id, i);
+    }
+  } else {
+    console.log(`  • ${today} is a Thu/Fri break — no briefing today.`);
   }
 
-  // Tomorrow's challenge is pre-generated and scheduled, as the cron would do.
-  await insertGeneratedChallenge(addDaysUTC(today, 1), "scheduled");
+  // The cron pre-generates the next briefing as scheduled.
+  await insertGeneratedChallenge(nextBriefingDay(today), "scheduled");
 
   console.log("Seed complete.");
   process.exit(0);

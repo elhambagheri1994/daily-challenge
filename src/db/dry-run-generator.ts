@@ -1,20 +1,23 @@
 /**
- * Dry-run the curriculum generator inside a rolled-back transaction so no
- * data is written. Prints which lesson gets picked and verifies the flow.
+ * Dry-run the briefing generator inside a rolled-back transaction so no data
+ * is written. Prints what would be generated.
  */
 import "./load-env";
 
 import { db } from "./index";
 
 async function main() {
-  await db.transaction(async (tx) => {
+  await db.transaction(async () => {
     const { generateChallengeForDate } = await import("@/lib/ai/challenge-generator");
-    const generated = await generateChallengeForDate("2026-12-07");
-    console.log("picked lesson:", generated.title);
+    const generated = await generateChallengeForDate(new Date().toISOString().slice(0, 10));
+    console.log("title:", generated.title);
     console.log("category:", generated.category);
     console.log("difficulty:", generated.difficulty, "| reading:", generated.readingMinutes, "min");
     console.log("key points:", generated.keyLearningPoints.length);
-    console.log("questions:", generated.questions.map((q) => q.type).join(", "));
+    console.log(
+      "questions:",
+      generated.questions.map((q) => `${q.format}(${q.maxScore}pts)`).join(", ")
+    );
     console.log("content length:", generated.contentMd.length, "chars");
     throw new Error("ROLLBACK — dry run only");
   });

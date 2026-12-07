@@ -37,11 +37,14 @@ export async function evaluateSubmission(input: {
   /** Used only by the mock evaluator for deterministic scores. */
   seed: string;
 }): Promise<ScoredAnswer[]> {
-  const byQuestion = new Map(input.questions.map((q) => [q.id, q]));
+  const byPosition = new Map(input.questions.map((q) => [q.position, q]));
 
   if (!config.aiEnabled) {
     return input.answers.map((a) => {
-      const question = byQuestion.get(a.questionId)!;
+      const question = input.questions.find((q) => q.id === a.questionId);
+      if (!question) {
+        throw new Error(`No question for answer ${a.questionId}`);
+      }
       const score = mockScore(`${input.seed}:${a.questionId}:${question.position}`, question.maxScore);
       return {
         questionId: a.questionId,
@@ -88,7 +91,7 @@ export async function evaluateSubmission(input: {
 
   return result.evaluations
     .map((e) => {
-      const question = byQuestion.get(input.questions[e.position]?.id ?? "");
+      const question = byPosition.get(e.position);
       if (!question) return null;
       const clamped = Math.max(0, Math.min(question.maxScore, Math.round(e.score)));
       return {

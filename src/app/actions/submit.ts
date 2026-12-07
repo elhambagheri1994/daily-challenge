@@ -4,7 +4,11 @@ import { revalidatePath } from "next/cache";
 
 import { getChallengeById } from "@/lib/challenges/service";
 import { requireUser } from "@/lib/auth/guards";
-import { SubmissionError, submitAnswers } from "@/lib/submissions/service";
+import {
+  SubmissionError,
+  submitAnswers,
+  type IncomingAnswer,
+} from "@/lib/submissions/service";
 
 export type SubmitState = {
   status: "idle" | "error" | "success";
@@ -24,15 +28,29 @@ export async function submitAnswersAction(
   const challenge = await getChallengeById(challengeId);
   if (!challenge) return { status: "error", message: "Challenge not found." };
 
-  const answers: { questionId: string; responseText: string }[] = [];
+  // Objective answers arrive as repeated `answer_<questionId>` fields whose
+  // values are option indices (checkboxes/radios); short answers as text.
+  const byQuestion = new Map<string, IncomingAnswer>();
   for (const [key, value] of formData.entries()) {
-    if (key.startsWith("answer_") && typeof value === "string") {
-      answers.push({ questionId: key.slice("answer_".length), responseText: value });
+    if (!key.startsWith("answer_") || typeof value !== "string") continue;
+    const questionId = key.slice("answer_".length);
+    const existing = byQuestion.get(questionId) ?? { questionId };
+
+    if (/^\d+$/.test(value)) {
+      const index = Number(value);
+      existing.selectedOptions = [...(existing.selectedOptions ?? []), index];
+    } else if (value.trim().length > 0) {
+      existing.responseText = (existing.responseText ?? "") + value.trim();
     }
+    byQuestion.set(questionId, existing);
   }
 
   try {
-    const result = await submitAnswers({ userId: user.userId, challenge, answers });
+    const result = await submitAnswers({
+      userId: user.userId,
+      challenge,
+      answers: [...byQuestion.values()],
+    });
     revalidatePath("/");
     revalidatePath(`/challenges/${challenge.publishDate}`);
     revalidatePath(`/challenges/${challenge.publishDate}/results`);

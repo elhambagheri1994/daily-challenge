@@ -30,6 +30,12 @@ export const questionTypeEnum = pgEnum("question_type", [
   "problem_solving",
 ]);
 
+export const questionFormatEnum = pgEnum("question_format", [
+  "multiple_choice",
+  "multi_select",
+  "short_answer",
+]);
+
 export const submissionStatusEnum = pgEnum("submission_status", [
   "evaluating",
   "evaluated",
@@ -79,11 +85,20 @@ export const questions = pgTable(
       .references(() => challenges.id, { onDelete: "cascade" }),
     position: integer("position").notNull(),
     type: questionTypeEnum("type").notNull(),
+    /** Answer format: single choice, checkboxes, or AI-evaluated short answer. */
+    format: questionFormatEnum("format").notNull().default("short_answer"),
     text: text("text").notNull(),
     maxScore: integer("max_score").notNull(),
-    /** What a good answer must address; drives AI evaluation. */
+    /** What a good answer must address; drives AI evaluation (short answers). */
     criteria: text("criteria").notNull(),
     expectedConcepts: jsonb("expected_concepts").$type<string[]>().notNull(),
+    /** Objective formats: the options and the indices of the correct one(s). */
+    options: jsonb("options").$type<string[]>(),
+    correctIndices: jsonb("correct_indices").$type<number[]>(),
+    /**
+     * Short answers: a strong model answer driving evaluation.
+     * Objective formats: why the correct option(s) are right (shown as feedback).
+     */
     referenceAnswer: text("reference_answer"),
   },
   (t) => [
@@ -126,6 +141,8 @@ export const answers = pgTable(
       .notNull()
       .references(() => questions.id, { onDelete: "cascade" }),
     responseText: text("response_text").notNull(),
+    /** Objective answers: the selected option indices (also stored as text above). */
+    selectedOptions: jsonb("selected_options").$type<number[]>(),
     score: integer("score"),
     feedback: text("feedback"),
     evaluatedAt: timestamp("evaluated_at", { withTimezone: true }),

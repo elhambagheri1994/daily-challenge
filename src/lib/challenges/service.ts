@@ -32,6 +32,17 @@ export async function getPublishedChallengeByDate(date: string): Promise<Challen
   );
 }
 
+/** Most recent published briefing (used when today has none, e.g. Thu/Fri). */
+export async function getLatestPublishedChallenge(): Promise<Challenge | null> {
+  await ensurePublishedChallenges();
+  return (
+    (await db.query.challenges.findFirst({
+      where: eq(challenges.status, "published"),
+      orderBy: [desc(challenges.publishDate)],
+    })) ?? null
+  );
+}
+
 export async function getChallengeQuestions(challengeId: string): Promise<Question[]> {
   return db
     .select()
@@ -90,11 +101,15 @@ export type ChallengeInput = {
   status: "draft" | "scheduled" | "published";
   questions: {
     type: Question["type"];
+    format: Question["format"];
     text: string;
     maxScore: number;
     criteria: string;
     expectedConcepts: string[];
     referenceAnswer: string | null;
+    /** Objective formats: option texts and the indices of the correct one(s). */
+    options: string[] | null;
+    correctIndices: number[] | null;
   }[];
 };
 
@@ -124,11 +139,14 @@ export async function createChallenge(
         challengeId: challenge.id,
         position: index,
         type: q.type,
+        format: q.format,
         text: q.text,
         maxScore: q.maxScore,
         criteria: q.criteria,
         expectedConcepts: q.expectedConcepts,
         referenceAnswer: q.referenceAnswer,
+        options: q.options,
+        correctIndices: q.correctIndices,
       }))
     );
 
@@ -166,11 +184,14 @@ export async function updateChallenge(
           challengeId: id,
           position: index,
           type: q.type,
+          format: q.format,
           text: q.text,
           maxScore: q.maxScore,
           criteria: q.criteria,
           expectedConcepts: q.expectedConcepts,
           referenceAnswer: q.referenceAnswer,
+          options: q.options,
+          correctIndices: q.correctIndices,
         }))
       );
     }

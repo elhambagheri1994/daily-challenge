@@ -1,15 +1,16 @@
 import Link from "next/link";
 import { connection } from "next/server";
-import { History as HistoryIcon, Users } from "lucide-react";
+import { History as HistoryIcon, Sparkles, Users } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { listChallengeHistory } from "@/lib/challenges/service";
 import { formatDate } from "@/lib/dates";
+import { cn } from "@/lib/utils";
 
 // This route is fully dynamic: per-request DB reads, date-driven content, session state.
 export const instant = false;
-
 
 export const metadata = { title: "Challenge History" };
 
@@ -25,12 +26,14 @@ export default async function HistoryPage() {
 
   if (challenges.length === 0) {
     return (
-      <Card>
+      <Card className="bg-hero">
         <CardContent className="flex flex-col items-center gap-3 py-16 text-center">
-          <HistoryIcon className="size-10 text-muted-foreground" />
-          <p className="text-lg font-semibold">No past challenges yet</p>
+          <span className="bg-brand-gradient flex size-14 items-center justify-center rounded-2xl text-white">
+            <HistoryIcon className="size-7" />
+          </span>
+          <p className="text-lg font-semibold">The course is just getting started</p>
           <p className="max-w-md text-sm text-muted-foreground">
-            Completed challenges and their published results will appear here.
+            Every completed lesson and its results will be archived here.
           </p>
         </CardContent>
       </Card>
@@ -39,46 +42,61 @@ export default async function HistoryPage() {
 
   return (
     <div className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-bold tracking-tight">Challenge History</h1>
-        <p className="text-sm text-muted-foreground">
-          Every past challenge, with participation and published results.
+      <header className="bg-hero animate-fade-up -mx-4 rounded-2xl px-4 py-6">
+        <h1 className="text-gradient text-3xl font-bold tracking-tight">Course history</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {challenges.length} completed lesson{challenges.length === 1 ? "" : "s"} — every
+          article, and everyone&apos;s results.
         </p>
       </header>
 
-      <div className="space-y-3">
-        {challenges.map((challenge) => (
-          <Card key={challenge.id} className="py-0">
-            <CardContent className="flex flex-wrap items-center gap-x-6 gap-y-2 px-5 py-4">
-              <div className="min-w-0 flex-1">
-                <Link
-                  href={`/challenges/${challenge.publishDate}`}
-                  className="font-medium underline-offset-4 hover:underline"
-                >
-                  {challenge.title}
-                </Link>
-                <p className="mt-0.5 line-clamp-1 text-sm text-muted-foreground">
-                  {challenge.description}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                <span>{formatDate(challenge.publishDate)}</span>
-                <Badge variant="secondary">{challenge.category}</Badge>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {challenges.map((challenge, index) => (
+          <Card
+            key={challenge.id}
+            className={cn(
+              "card-hover animate-fade-up delay-4 group relative flex-col justify-between gap-4 py-0"
+            )}
+            style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }}
+          >
+            <CardContent className="space-y-3 px-5 py-5">
+              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span className="font-medium">{formatDate(challenge.publishDate)}</span>
                 <span
-                  className={`rounded-md px-2 py-0.5 text-xs font-medium capitalize ${DIFFICULTY_COLORS[challenge.difficulty]}`}
+                  className={cn(
+                    "rounded-md px-2 py-0.5 font-medium capitalize",
+                    DIFFICULTY_COLORS[challenge.difficulty]
+                  )}
                 >
                   {challenge.difficulty}
                 </span>
-                <span className="flex items-center gap-1">
-                  <Users className="size-3.5" />
-                  {challenge.participantCount}
-                </span>
+              </div>
+
+              <div className="space-y-1.5">
                 <Link
-                  href={`/challenges/${challenge.publishDate}/results`}
-                  className="font-medium text-primary underline-offset-4 hover:underline"
+                  href={`/challenges/${challenge.publishDate}`}
+                  className="line-clamp-2 font-semibold leading-snug underline-offset-4 group-hover:underline"
                 >
-                  Results
+                  {challenge.title}
                 </Link>
+                <p className="line-clamp-2 text-sm text-muted-foreground">
+                  {challenge.description}
+                </p>
+              </div>
+
+              <Badge variant="secondary" className="gap-1">
+                <Sparkles className="size-3 text-primary" />
+                {challenge.category}
+              </Badge>
+
+              <div className="flex items-center justify-between border-t pt-3">
+                <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Users className="size-3.5" />
+                  {challenge.participantCount} competed
+                </span>
+                <Button asChild size="xs" variant="ghost" className="text-primary">
+                  <Link href={`/challenges/${challenge.publishDate}/results`}>Results →</Link>
+                </Button>
               </div>
             </CardContent>
           </Card>
