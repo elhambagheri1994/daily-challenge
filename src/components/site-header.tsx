@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { CalendarDays, Trophy, User } from "lucide-react";
-import { SignedIn, SignedOut, SignInButton, UserButton } from "@clerk/nextjs";
+import { Show, SignInButton, UserButton } from "@clerk/nextjs";
 
 import { DevUserSwitcher } from "@/components/dev-user-switcher";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,7 @@ import { config } from "@/lib/env";
 /**
  * The only place UI branches on auth mode:
  * - Dev fallbacks: DevUserSwitcher.
- * - Clerk: SignedIn/SignedOut buttons.
+ * - Clerk: Show signed-in/signed-out buttons.
  */
 
 export async function SiteHeader() {
@@ -52,21 +52,21 @@ export async function SiteHeader() {
             </>
           ) : (
             <>
-              <SignedIn>
+              <Show when="signed-in">
                 <Button asChild variant="ghost" size="sm">
                   <Link href="/profile">
                     <User /> Profile
                   </Link>
                 </Button>
-              </SignedIn>
-              <SignedOut>
+              </Show>
+              <Show when="signed-out">
                 <SignInButton mode="modal">
                   <Button size="sm">Sign in</Button>
                 </SignInButton>
-              </SignedOut>
-              <SignedIn>
+              </Show>
+              <Show when="signed-in">
                 <UserButton />
-              </SignedIn>
+              </Show>
             </>
           )}
         </nav>
