@@ -3,7 +3,7 @@ import { desc, ne, count } from "drizzle-orm";
 import { db } from "@/db";
 import { challenges } from "@/db/schema";
 import { deepDiveTopic } from "./radar";
-import { generateStructured } from "./generate";
+import { generateStructured, type AiTelemetryContext } from "./generate";
 import { pickMockChallenge } from "./mock";
 import { generatedChallengeSchema, type GeneratedChallenge } from "./schemas";
 import { config } from "@/lib/env";
@@ -54,7 +54,11 @@ async function getBriefingCount(): Promise<number> {
   return Number(row?.value ?? 0);
 }
 
-export async function generateChallengeForDate(date: string): Promise<GeneratedChallenge> {
+export async function generateChallengeForDate(
+  date: string,
+  /** PostHog AI Observability attribution; the cron has no user, so it passes none. */
+  telemetry?: Pick<AiTelemetryContext, "distinctId">,
+): Promise<GeneratedChallenge> {
   const [recentBriefings, briefingCount] = await Promise.all([
     getRecentBriefings(),
     getBriefingCount(),
@@ -72,6 +76,7 @@ export async function generateChallengeForDate(date: string): Promise<GeneratedC
 
   return generateStructured({
     schema: generatedChallengeSchema,
+    telemetry: { traceName: "generate-challenge", sessionId: `challenge-generation-${date}`, ...telemetry },
     system: SYSTEM_PROMPT,
     prompt: [
       `Write the Engineering Intelligence briefing for ${date}.`,

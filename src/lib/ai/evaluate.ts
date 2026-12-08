@@ -1,4 +1,4 @@
-import { generateStructured } from "./generate";
+import { generateStructured, type AiTelemetryContext } from "./generate";
 import { mockFeedback, mockScore } from "./mock";
 import { submissionEvaluationSchema } from "./schemas";
 import { config } from "@/lib/env";
@@ -36,6 +36,8 @@ export async function evaluateSubmission(input: {
   answers: EvaluationAnswer[];
   /** Used only by the mock evaluator for deterministic scores. */
   seed: string;
+  /** PostHog AI Observability attribution (user + submission session). */
+  telemetry?: AiTelemetryContext;
 }): Promise<ScoredAnswer[]> {
   const byPosition = new Map(input.questions.map((q) => [q.position, q]));
 
@@ -73,6 +75,7 @@ export async function evaluateSubmission(input: {
 
   const result = await generateStructured({
     schema: submissionEvaluationSchema,
+    telemetry: { traceName: "evaluate-submission", ...input.telemetry },
     system: `You are a fair, rigorous evaluator for an internal engineering learning challenge. You score free-text answers against explicit criteria. You reward genuine understanding and honest reasoning; you penalize answers that merely restate the article without applying it, and answers that reveal fundamental misunderstanding.`,
     prompt: [
       `Evaluate each participant answer below against its question's criteria.`,

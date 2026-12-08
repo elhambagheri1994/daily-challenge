@@ -15,6 +15,9 @@ import {
   type ChallengeInput,
 } from "@/lib/challenges/service";
 import { retryFailedSubmission } from "@/lib/submissions/service";
+import { capture } from "@/lib/analytics/server";
+import { logEvent } from "@/lib/analytics/logger";
+import { analyticsEvents } from "@/lib/analytics/events";
 
 /**
  * Admin mutations. Every action re-checks the role server-side (guards.ts) —
@@ -118,7 +121,7 @@ export async function saveChallengeAction(
   _prev: ChallengeFormState,
   formData: FormData
 ): Promise<ChallengeFormState> {
-  await requireAdmin();
+  const admin = await requireAdmin();
 
   const id = formData.get("id");
   const publish = formData.get("publish") === "true";
@@ -138,11 +141,33 @@ export async function saveChallengeAction(
     };
     if (editing) {
       await updateChallenge(id as string, withStatus);
+      capture({
+        event: analyticsEvents.challengeSaved,
+        distinctId: admin.userId,
+        properties: {
+          challengeId: id,
+          isNew: false,
+          published: publish,
+          difficulty: withStatus.difficulty,
+          questionCount: withStatus.questions.length,
+        },
+      });
       revalidatePath("/admin");
       revalidatePath("/");
       redirect(`/admin`);
     }
-    await createChallenge(withStatus, "manual");
+    const created = await createChallenge(withStatus, "manual");
+    capture({
+      event: analyticsEvents.challengeSaved,
+      distinctId: admin.userId,
+      properties: {
+        challengeId: created.id,
+        isNew: true,
+        published: publish,
+        difficulty: withStatus.difficulty,
+        questionCount: withStatus.questions.length,
+      },
+    });
     revalidatePath("/admin");
     revalidatePath("/");
     redirect(`/admin`);
@@ -156,7 +181,7 @@ export async function saveChallengeAction(
 
 /** Generates tomorrow's (or a given date's) challenge with AI as a draft. */
 export async function generateChallengeAction(formData: FormData): Promise<void> {
-  await requireAdmin();
+  const admin = await requireAdmin();
 
   const rawDate = String(formData.get("date") ?? "");
   const date = isValidDateParam(rawDate) ? rawDate : addDaysUTC(todayUTC(), 1);
@@ -165,7 +190,7 @@ export async function generateChallengeAction(formData: FormData): Promise<void>
     redirect(`/admin?error=exists-${date}`);
   }
 
-  const generated = await generateChallengeForDate(date);
+  const generated = await generateChallengeForDate(date, { distinctId: admin.userId });
   const challenge = await createChallenge(
     {
       title: generated.title,
@@ -182,18 +207,38 @@ export async function generateChallengeAction(formData: FormData): Promise<void>
     "ai"
   );
 
+  logEvent("info", "AI challenge draft generated", {
+    posthogDistinctId: admin.userId,
+    challengeId: challenge.id,
+    questionCount: generated.questions.length,
+  });
+  capture({
+    event: analyticsEvents.challengeGenerated,
+    distinctId: admin.userId,
+    properties: {
+      challengeId: challenge.id,
+      difficulty: generated.difficulty,
+      questionCount: generated.questions.length,
+    },
+  });
+
   revalidatePath("/admin");
   redirect(`/admin/challenges/${challenge.id}/edit`);
 }
 
 export async function setChallengeStatusAction(formData: FormData): Promise<void> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const id = String(formData.get("id") ?? "");
   const status = String(formData.get("status") ?? "");
   if (!id || !["draft", "scheduled", "published", "unpublished"].includes(status)) {
     return;
   }
   await setChallengeStatus(id, status as "draft" | "scheduled" | "published" | "unpublished");
+  capture({
+    event: analyticsEvents.challengeStatusChanged,
+    distinctId: admin.userId,
+    properties: { challengeId: id, status },
+  });
   revalidatePath("/admin");
   revalidatePath("/");
   revalidatePath("/history");
