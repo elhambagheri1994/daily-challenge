@@ -2,7 +2,7 @@ import Link from "next/link";
 import { CalendarDays, Trophy, User } from "lucide-react";
 import { SignedIn, SignedOut, SignInButton, UserButton } from "@clerk/nextjs";
 
-import { DevUserSwitcher } from "@/components/dev-user-switcher";
+import { DevUserSwitcher, PostHogIdentifier } from "@/components/dev-user-switcher";
 import { Button } from "@/components/ui/button";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { config } from "@/lib/env";
@@ -12,6 +12,26 @@ import { config } from "@/lib/env";
  * - Dev fallbacks: DevUserSwitcher.
  * - Clerk: SignedIn/SignedOut buttons.
  */
+
+/**
+ * Resolves the signed-in user on the server (works in both auth modes) and hands the
+ * stable user id to the browser so PostHog identifies/resets it. Renders nothing visible.
+ */
+export async function PostHogIdentity() {
+  let user = null;
+  try {
+    user = await getCurrentUser();
+  } catch {
+    // Identification must never break page rendering.
+  }
+  return (
+    <PostHogIdentifier
+      userId={user?.userId ?? null}
+      displayName={user?.displayName}
+      isAdmin={user?.isAdmin}
+    />
+  );
+}
 
 export async function SiteHeader() {
   const user = config.devFallbacks ? await getCurrentUser() : null;

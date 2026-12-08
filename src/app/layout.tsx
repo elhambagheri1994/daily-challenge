@@ -3,7 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { Suspense } from "react";
 import { ClerkProvider } from "@clerk/nextjs";
 
-import { SiteHeader } from "@/components/site-header";
+import { PostHogIdentity, SiteHeader } from "@/components/site-header";
 import { config } from "@/lib/env";
 import "./globals.css";
 
@@ -31,6 +31,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <>
       <Suspense fallback={<div className="h-14 border-b" />}>
         <SiteHeader />
+      </Suspense>
+      <Suspense fallback={null}>
+        <PostHogIdentity />
       </Suspense>
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8">{children}</main>
       <footer className="border-t py-6">

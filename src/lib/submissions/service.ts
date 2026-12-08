@@ -13,6 +13,7 @@ import {
 } from "@/db/schema";
 import { evaluateSubmission } from "@/lib/ai/evaluate";
 import { capture } from "@/lib/analytics/server";
+import { logEvent } from "@/lib/analytics/logger";
 import { analyticsEvents } from "@/lib/analytics/events";
 import { addDaysUTC, isSubmissionOpen } from "@/lib/dates";
 
@@ -128,9 +129,26 @@ export async function submitAnswers(input: {
       submissionId,
     });
     await persistEvaluation(submissionId, challenge, userId, challengeQuestions, scored);
+    logEvent("info", "Submission evaluated", {
+      posthogDistinctId: userId,
+      submissionId,
+      challengeId: challenge.id,
+      answerCount: scored.length,
+    });
     return { submissionId, status: "evaluated", totalScore: sumScores(scored) };
   } catch (error) {
     console.error("Scoring failed", error);
+    logEvent("error", "Submission evaluation failed", {
+      posthogDistinctId: userId,
+      submissionId,
+      challengeId: challenge.id,
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+    capture({
+      event: analyticsEvents.evaluationFailed,
+      distinctId: userId,
+      properties: { challengeId: challenge.id },
+    });
     await db
       .update(submissions)
       .set({ status: "failed" })
@@ -179,6 +197,7 @@ async function scoreSubmission(input: {
   if (shortToEvaluate.length > 0) {
     const evaluated = await evaluateSubmission({
       seed: `${userId}:${challenge.id}`,
+      telemetry: { distinctId: userId, sessionId: `submission-${submissionId}` },
       questions: shortToEvaluate.map(({ question }) => ({
         id: question.id,
         position: question.position,
