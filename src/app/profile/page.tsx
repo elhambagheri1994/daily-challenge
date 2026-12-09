@@ -5,6 +5,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { CountUp } from "@/components/ui/count-up";
 import { requireUser } from "@/lib/auth/guards";
 import { formatDate } from "@/lib/dates";
 import {
@@ -50,8 +51,8 @@ export default async function ProfilePage() {
           </div>
         </div>
         {stats.currentStreak > 1 && (
-          <Badge className="animate-pulse-soft gap-1.5 border-transparent bg-brand-gradient px-3 py-1.5 text-sm text-white">
-            <Flame /> {stats.currentStreak}-day streak
+          <Badge className="gap-1.5 border-transparent bg-brand-gradient px-3 py-1.5 text-sm text-white">
+            <Flame className="animate-flicker" /> {stats.currentStreak}-day streak
           </Badge>
         )}
       </header>
@@ -67,7 +68,9 @@ export default async function ProfilePage() {
               <span className="bg-accent flex size-8 items-center justify-center rounded-lg">
                 <Icon className="size-4 text-primary" />
               </span>
-              <span className="text-2xl font-bold tabular-nums">{value}</span>
+              <span className="text-2xl font-bold tabular-nums">
+                {typeof value === "number" ? <CountUp value={value} /> : value}
+              </span>
               <span className="text-xs text-muted-foreground">{label}</span>
             </CardContent>
           </Card>

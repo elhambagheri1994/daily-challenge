@@ -50,14 +50,16 @@ export function Podium({ entries }: { entries: PodiumEntry[] }) {
           <div
             key={entry.rank}
             className={cn(
-              "animate-fade-up flex w-full max-w-44 flex-col items-center gap-2 rounded-xl border bg-card p-4",
+              "animate-celebrate flex w-full max-w-44 flex-col items-center gap-2 rounded-xl border bg-card p-4",
               style.card,
               style.order,
-              entry.rank === 1 && "sm:mb-4"
+              entry.rank === 1 && "delay-1 sm:mb-4",
+              entry.rank === 2 && "delay-2",
+              entry.rank === 3 && "delay-3"
             )}
           >
             {entry.rank === 1 ? (
-              <Award className="size-7 text-gold" />
+              <Award className="animate-glow-gold size-7 text-gold" />
             ) : (
               <Avatar name={entry.displayName} className="size-9" />
             )}

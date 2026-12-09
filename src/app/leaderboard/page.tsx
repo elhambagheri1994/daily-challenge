@@ -129,14 +129,15 @@ export default async function LeaderboardPage({
                 </TableRow>
               </TableHeader>
                 <TableBody>
-                {entries.map((entry) => (
+                {entries.map((entry, index) => (
                   <TableRow
                     key={entry.userId}
                     className={cn(
-                      "transition-colors",
+                      "animate-fade-up transition-colors",
                       user?.userId === entry.userId &&
                         "bg-primary/[0.06] hover:bg-primary/[0.08]"
                     )}
+                    style={{ animationDelay: `${Math.min(index, 10) * 30}ms` }}
                   >
                     <TableCell>
                       {entry.rank <= 3 ? (
@@ -150,7 +151,7 @@ export default async function LeaderboardPage({
                         <Avatar name={entry.displayName} className="size-7" />
                         <span className="font-medium">{entry.displayName}</span>
                         {user?.userId === entry.userId && (
-                          <Badge className="bg-brand-gradient border-transparent text-[10px]">
+                          <Badge className="animate-pulse-soft bg-brand-gradient border-transparent text-[10px]">
                             you
                           </Badge>
                         )}

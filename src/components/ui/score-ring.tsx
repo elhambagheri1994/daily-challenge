@@ -1,8 +1,11 @@
+import { CountUp } from "@/components/ui/count-up";
 import { cn } from "@/lib/utils";
 
 /**
  * Circular score ring (SVG, server-renderable). Shows score/max with the
- * percentage as the ring fill.
+ * percentage as the ring fill. The fill sweeps in via the ring-fill keyframes
+ * (driven by the --circ/--offset custom properties) and the number counts up
+ * through the CountUp client island.
  */
 export function ScoreRing({
   score,
@@ -51,11 +54,19 @@ export function ScoreRing({
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={offset}
-          className={cn("stroke-current transition-[stroke-dashoffset] duration-700", colorClass)}
+          className={cn("stroke-current animate-ring-fill", colorClass)}
+          style={
+            {
+              "--circ": `${circumference}`,
+              "--offset": `${offset}`,
+            } as React.CSSProperties
+          }
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-xl font-bold tabular-nums leading-none">{score}</span>
+        <span className="text-xl font-bold tabular-nums leading-none">
+          <CountUp value={score} />
+        </span>
         <span className="text-[10px] text-muted-foreground">/ {max}</span>
       </div>
     </div>

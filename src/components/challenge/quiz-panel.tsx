@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
 import {
   CheckSquare,
   ChevronDown,
@@ -17,6 +17,7 @@ import { submitAnswersAction, type SubmitState } from "@/app/actions/submit";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CountUp } from "@/components/ui/count-up";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
@@ -85,15 +86,52 @@ export function QuizPanel({
   const maxTotal = questions.reduce((sum, q) => sum + q.maxScore, 0);
   const objectiveOnly = questions.every((q) => q.format !== "short_answer");
 
+  // One-shot celebration burst. Randomized per mount; this branch only renders
+  // after the submit interaction, so the randomness never causes hydration issues.
+  const confetti = useMemo(
+    () =>
+      Array.from({ length: 12 }, (_, i) => {
+        const angle = (i / 12) * 2 * Math.PI + Math.random() * 0.5;
+        const distance = 60 + Math.random() * 60;
+        return {
+          dx: `${Math.cos(angle) * distance}px`,
+          dy: `${Math.sin(angle) * distance - 20}px`,
+          rot: `${(Math.random() * 2 - 1) * 360}deg`,
+          d: `${i * 40}ms`,
+          c: ["var(--gold)", "var(--primary)", "oklch(0.65 0.25 350)", "var(--color-emerald-500)"][i % 4],
+        };
+      }),
+    []
+  );
+
   if (state.status === "success") {
     return (
-      <Card className="animate-celebrate">
-        <CardContent className="flex flex-col items-center gap-2 py-12 text-center">
+      <Card className="animate-celebrate overflow-hidden">
+        <CardContent className="relative flex flex-col items-center gap-2 py-12 text-center">
+          {state.result?.evaluationStatus === "evaluated" && (
+            <div aria-hidden="true">
+              {confetti.map((piece, i) => (
+                <span
+                  key={i}
+                  className="confetti-piece"
+                  style={
+                    {
+                      "--dx": piece.dx,
+                      "--dy": piece.dy,
+                      "--rot": piece.rot,
+                      "--d": piece.d,
+                      "--c": piece.c,
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+            </div>
+          )}
           {state.result?.evaluationStatus === "evaluated" ? (
             <>
               <Sparkles className="size-12 text-emerald-500" />
               <p className="text-2xl font-bold">
-                {state.result.totalScore ?? 0} / {maxTotal} points
+                <CountUp value={state.result.totalScore ?? 0} /> / {maxTotal} points
               </p>
               <p className="text-sm text-muted-foreground">
                 Scored instantly! Refresh to see your feedback and leaderboard position.

@@ -191,6 +191,27 @@
   .delay-4 {
     animation-delay: 0.24s;
   }
+  .animate-ring-fill {
+    animation: ring-fill 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.15s both;
+  }
+  .animate-flicker {
+    animation: flame-flicker 1.6s ease-in-out infinite;
+    transform-origin: 50% 100%;
+  }
+  .animate-glow-gold {
+    animation: medal-glow 2.4s ease-in-out infinite;
+  }
+  .confetti-piece {
+    pointer-events: none;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 2px;
+    background: var(--c);
+    animation: confetti-fly 0.9s cubic-bezier(0.16, 1, 0.3, 1) var(--d, 0s) forwards;
+  }
 }
 
 @keyframes fade-up {
@@ -225,6 +246,56 @@
   }
   50% {
     opacity: 0.55;
+  }
+}
+
+@keyframes ring-fill {
+  from {
+    stroke-dashoffset: var(--circ);
+  }
+  to {
+    stroke-dashoffset: var(--offset);
+  }
+}
+
+@keyframes flame-flicker {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  25% {
+    transform: scale(1.08, 0.94) rotate(-3deg);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(0.94, 1.1) rotate(2deg);
+    opacity: 1;
+  }
+  75% {
+    transform: scale(1.05, 0.97) rotate(-1deg);
+    opacity: 0.9;
+  }
+}
+
+@keyframes medal-glow {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 2px var(--gold));
+  }
+  50% {
+    filter: drop-shadow(0 0 9px var(--gold));
+  }
+}
+
+@keyframes confetti-fly {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(0.6);
   }
 }
 
