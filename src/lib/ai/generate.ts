@@ -3,7 +3,6 @@ import { z } from "zod";
 
 import { fallbackModel, generationModel } from "./config";
 import { RateLimitError, checkRateLimit } from "./ratelimit";
-import { flushAiTelemetry } from "@/lib/analytics/ai-flush";
 
 /**
  * Structured-output robustness ladder for free models, which vary widely in
@@ -20,33 +19,11 @@ import { flushAiTelemetry } from "@/lib/analytics/ai-flush";
 
 const TIMEOUT_MS = 90_000;
 
-/** PostHog AI Observability attribution; omit distinctId when no user is in scope. */
-export type AiTelemetryContext = {
-  distinctId?: string;
-  sessionId?: string;
-  traceName?: string;
-};
-
 type LadderOptions<T extends z.ZodType> = {
   schema: T;
   system: string;
   prompt: string;
-  telemetry?: AiTelemetryContext;
 };
-
-/** Telemetry settings for generateText calls (generateObject takes no runtime context in AI SDK v7). */
-function textTelemetry(context: AiTelemetryContext | undefined) {
-  return {
-    runtimeContext: {
-      distinctId: context?.distinctId,
-      sessionId: context?.sessionId,
-      traceName: context?.traceName,
-    },
-    telemetry: {
-      includeRuntimeContext: { distinctId: true, sessionId: true, traceName: true },
-    },
-  };
-}
 
 export async function generateStructured<T extends z.ZodType>(
   options: LadderOptions<T>
@@ -56,9 +33,7 @@ export async function generateStructured<T extends z.ZodType>(
   } catch (error) {
     if (error instanceof RateLimitError) throw error;
     if (isRateLimitApiError(error)) throw new RateLimitError("minute");
-    return await runLadder(options, fallbackModel);
-  } finally {
-    await flushAiTelemetry();
+    return runLadder(options, fallbackModel);
   }
 }
 
@@ -96,7 +71,6 @@ async function requestJson<T extends z.ZodType>(
     prompt: `${options.prompt}\n\nIMPORTANT: Respond with ONLY a single valid JSON value that conforms to this TypeScript type — no markdown fences, no commentary:\n${jsonShape(options.schema)}`,
     maxRetries: 2,
     abortSignal: AbortSignal.timeout(TIMEOUT_MS),
-    ...textTelemetry(options.telemetry),
   });
   return text;
 }
@@ -124,7 +98,6 @@ async function parseWithRepair<T extends z.ZodType>(
     ].join("\n"),
     maxRetries: 1,
     abortSignal: AbortSignal.timeout(TIMEOUT_MS),
-    ...textTelemetry(options.telemetry),
   });
 
   const repaired = parseJsonCandidate(text, options.schema);
