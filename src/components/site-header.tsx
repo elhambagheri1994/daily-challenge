@@ -50,7 +50,7 @@ export async function SiteHeader() {
               )}
               <DevUserSwitcher currentUserId={user?.userId ?? null} />
             </>
-          ) : (
+          ) : config.clerkEnabled ? (
             <>
               <Show when="signed-in">
                 <Button asChild variant="ghost" size="sm">
@@ -68,7 +68,7 @@ export async function SiteHeader() {
                 <UserButton />
               </Show>
             </>
-          )}
+          ) : null}
         </nav>
       </div>
     </header>

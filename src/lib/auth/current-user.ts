@@ -24,36 +24,47 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
   if (config.devFallbacks) {
     return getDevUser();
   }
+  // Clerk disabled (test keys on Vercel — see lib/env.ts): signed-out mode.
+  if (!config.clerkEnabled) return null;
   return clerkGetCurrentUser();
 }
 
 async function clerkGetCurrentUser(): Promise<SessionUser | null> {
-  const { userId } = await auth();
-  if (!userId) return null;
+  // TEMPORARY GUARD: Clerk dev-instance keys (pk_test/sk_test) throw on
+  // non-localhost origins ("dev-browser-missing"), which crashed every page
+  // render (React #441). Degrade to signed-out instead until production
+  // (pk_live/sk_live) keys are configured on Vercel.
+  try {
+    const { userId } = await auth();
+    if (!userId) return null;
 
-  const user = await currentUser();
-  const claimsRole = user?.publicMetadata?.role;
-  const isAdmin = claimsRole === "admin";
+    const user = await currentUser();
+    const claimsRole = user?.publicMetadata?.role;
+    const isAdmin = claimsRole === "admin";
 
-  // Keep the public display name in sync with the identity provider.
-  const displayName =
-    [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim() ||
-    user?.username ||
-    "Anonymous";
+    // Keep the public display name in sync with the identity provider.
+    const displayName =
+      [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim() ||
+      user?.username ||
+      "Anonymous";
 
-  const existing = await db.query.participants.findFirst({
-    where: eq(participants.id, userId),
-  });
+    const existing = await db.query.participants.findFirst({
+      where: eq(participants.id, userId),
+    });
 
-  if (!existing) {
-    await db.insert(participants).values({ id: userId, displayName });
-    capture({ event: "user_signed_up", distinctId: userId });
-  } else if (existing.displayName !== displayName) {
-    await db
-      .update(participants)
-      .set({ displayName, updatedAt: new Date() })
-      .where(eq(participants.id, userId));
+    if (!existing) {
+      await db.insert(participants).values({ id: userId, displayName });
+      capture({ event: "user_signed_up", distinctId: userId });
+    } else if (existing.displayName !== displayName) {
+      await db
+        .update(participants)
+        .set({ displayName, updatedAt: new Date() })
+        .where(eq(participants.id, userId));
+    }
+
+    return { userId, displayName, isAdmin };
+  } catch (error) {
+    console.warn("Clerk auth failed; treating request as signed out.", error);
+    return null;
   }
-
-  return { userId, displayName, isAdmin };
 }

@@ -55,13 +55,22 @@ if (!hasClerkKeys && !env.DEV_FALLBACKS) {
     "Clerk keys are required unless DEV_FALLBACKS=true (mock auth mode)."
   );
 }
+// TEMPORARY GUARD: Clerk dev-instance keys (pk_test_) cannot authenticate on
+// deployed origins — the dev browser only works on localhost — and Clerk's
+// auth() throw crashed every page render (React #441). On Vercel, test keys
+// disable Clerk entirely (app renders signed-out). Locally (VERCEL unset)
+// test keys stay valid for development. Remove once pk_live_/sk_live_ keys
+// are configured.
+const isTestClerkKey =
+  env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.startsWith("pk_test_") ?? false;
+const clerkEnabled = hasClerkKeys && !(process.env.VERCEL === "1" && isTestClerkKey);
 
 export const config = {
   ...env,
   /** Mock auth + mock AI are active. Never true in production (enforced above). */
   devFallbacks: env.DEV_FALLBACKS,
-  /** Clerk is wired up with real keys. */
-  clerkEnabled: hasClerkKeys,
+  /** Clerk is wired up with usable (non-test, on Vercel) keys. */
+  clerkEnabled,
   /** Real OpenRouter AI is available (vs deterministic mock). */
   aiEnabled: Boolean(env.OPENROUTER_API_KEY),
   /** Default evaluation model to the fallback model to conserve primary quota. */
