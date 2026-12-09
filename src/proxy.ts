@@ -8,16 +8,18 @@ import { config as appConfig } from "@/lib/env";
  *
  * The implementation is selected at module load from static build-time env:
  * - Dev fallbacks: no-op (auth is a dev cookie read in RSC/actions).
+ * - Clerk disabled (test keys on Vercel — see lib/env.ts): no-op, signed-out mode.
  * - Production: Clerk's middleware, which powers auth() in RSC and actions.
  */
 
-const clerkHandler = clerkMiddleware();
+const clerkHandler =
+  appConfig.devFallbacks || !appConfig.clerkEnabled ? null : clerkMiddleware();
 
 export default function proxy(
   request: NextRequest,
   event: NextFetchEvent
 ) {
-  if (appConfig.devFallbacks) {
+  if (!clerkHandler) {
     return NextResponse.next();
   }
   return clerkHandler(request, event);
