@@ -14,7 +14,7 @@ leaderboard and per-challenge results.
 | ------------ | --------------------------------------------------------------- |
 | Framework    | Next.js 16 (App Router, RSC, Server Actions), React 19, TS strict |
 | UI           | Tailwind CSS v4, shadcn/ui, lucide-react                         |
-| Auth         | Clerk (`@clerk/nextjs`) — role from server-side `publicMetadata` |
+| Auth         | Neon Auth (Managed Better Auth, `@neon/auth`) — role from `ADMIN_EMAILS` |
 | Database     | PostgreSQL (Neon) via Drizzle ORM                                |
 | Validation   | Zod (shared between AI structured output, forms, and actions)    |
 | AI           | Vercel AI SDK + **OpenRouter** (free models, env-configurable)   |
@@ -41,7 +41,9 @@ With `DEV_FALLBACKS=true`:
   path is exercisable offline.
 
 The app is otherwise fully wired for the real services: add keys to `.env.local`
-(`OPENROUTER_API_KEY`, Clerk keys, PostHog key) and the mock layers switch themselves off.
+(`OPENROUTER_API_KEY`, `NEON_AUTH_COOKIE_SECRET`, PostHog key) and the mock
+layers switch themselves off. `NEON_AUTH_BASE_URL` is written by
+`neon env pull` / `neon deploy`; localhost is a pre-approved auth domain.
 
 ## How it works
 
@@ -88,18 +90,23 @@ earliest submission ↑ → participant id ↑ (total, stable ordering).
 
 ## Roles
 
-Set `publicMetadata.role = "admin"` on your Clerk user (via Clerk Dashboard or
-Backend API). The role is read **only** from server-side session claims — never from
-client input. Admin pages and every admin server action re-check it.
+Add your email to the `ADMIN_EMAILS` env var (comma-separated). The role is
+read **only** on the server from that list — never from client input. Admin
+pages and every admin server action re-check it.
 
-## Deployment (Vercel + Neon + Clerk)
+## Deployment (Vercel + Neon + Neon Auth)
 
 1. Create a Neon project; copy the pooled connection string into `DATABASE_URL`.
-2. Set env vars in Vercel: `DATABASE_URL`, `OPENROUTER_API_KEY`, Clerk keys,
-   `CRON_SECRET`, PostHog key (+ `NEXT_PUBLIC_POSTHOG_ENABLED=true`).
-3. `vercel.json` registers the daily cron; the route authorizes with `CRON_SECRET`.
-4. `DEV_FALLBACKS` must be unset on Vercel — enforced at startup.
-5. Run `pnpm drizzle-kit push` against the Neon database once.
+2. Enable Managed Auth: set `auth: true` in `neon.ts`, run `neon deploy`, then
+   `neon env pull` to get `NEON_AUTH_BASE_URL`.
+3. Register the production origin as a trusted auth domain:
+   `neon neon-auth domain add https://<your-domain>`.
+4. Set env vars in Vercel: `DATABASE_URL`, `OPENROUTER_API_KEY`,
+   `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET` (`openssl rand -base64 32`),
+   `ADMIN_EMAILS`, `CRON_SECRET`, PostHog key (+ `NEXT_PUBLIC_POSTHOG_ENABLED=true`).
+5. `vercel.json` registers the daily cron; the route authorizes with `CRON_SECRET`.
+6. `DEV_FALLBACKS` must be unset on Vercel — enforced at startup.
+7. Run `pnpm drizzle-kit push` against the Neon database once.
 
 ## Project layout
 
@@ -110,7 +117,7 @@ src/
   db/                     Drizzle schema, client, seed
   lib/
     ai/                   generation + evaluation services, schemas, ladder, mock
-    auth/                 single auth seam (dev cookie ↔ Clerk), guards
+    auth/                 single auth seam (dev cookie ↔ Neon Auth), guards
     challenges/           lifecycle service + queries
     submissions/          submission/evaluation transaction, streaks, results, profile
     leaderboard/          ranking SQL

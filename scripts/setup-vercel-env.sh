@@ -47,11 +47,14 @@ set_env() {
 read -rsp "OPENROUTER_API_KEY: " OPENROUTER_API_KEY; echo
 set_env OPENROUTER_API_KEY "$OPENROUTER_API_KEY" production,preview,development sensitive
 
-read -rp "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: " NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
-set_env NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY "$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY" production,preview,development
+read -rp "NEON_AUTH_BASE_URL (from 'neon env pull'): " NEON_AUTH_BASE_URL
+set_env NEON_AUTH_BASE_URL "$NEON_AUTH_BASE_URL" production,preview,development
 
-read -rsp "CLERK_SECRET_KEY: " CLERK_SECRET_KEY; echo
-set_env CLERK_SECRET_KEY "$CLERK_SECRET_KEY" production,preview,development sensitive
+read -rsp "NEON_AUTH_COOKIE_SECRET (openssl rand -base64 32): " NEON_AUTH_COOKIE_SECRET; echo
+set_env NEON_AUTH_COOKIE_SECRET "$NEON_AUTH_COOKIE_SECRET" production,preview,development sensitive
+
+read -rp "ADMIN_EMAILS (comma-separated admin emails): " ADMIN_EMAILS
+set_env ADMIN_EMAILS "$ADMIN_EMAILS" production,preview,development
 
 read -rsp "CRON_SECRET: " CRON_SECRET; echo
 set_env CRON_SECRET "$CRON_SECRET" production,preview,development sensitive

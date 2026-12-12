@@ -237,7 +237,10 @@ export function ChallengeForm({ initialValues }: { initialValues: FormValues }) 
               </div>
               <div className="space-y-1.5">
                 <Label>Skill</Label>
-                <Select value={question.type} onValueChange={(type) => updateQuestion(index, { type })}>
+                <Select
+                  value={question.type}
+                  onValueChange={(type) => type && updateQuestion(index, { type })}
+                >
                   <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>

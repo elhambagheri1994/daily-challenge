@@ -54,12 +54,11 @@ export default async function EditChallengePage({
           </p>
         </div>
         <div className="flex gap-2">
-          <Button asChild variant="ghost">
-            <Link href={`/challenges/${challenge.publishDate}`}>View public page</Link>
-          </Button>
-          <Button asChild variant="ghost">
-            <Link href="/admin">Back to admin</Link>
-          </Button>
+          <Button
+            render={<Link href={`/challenges/${challenge.publishDate}`}>View public page</Link>}
+            variant="ghost"
+          />
+          <Button render={<Link href="/admin">Back to admin</Link>} variant="ghost" />
         </div>
       </header>
       <ChallengeForm initialValues={initialValues} />

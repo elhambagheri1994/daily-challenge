@@ -62,10 +62,8 @@ export default async function AdminPage() {
               <Sparkles /> Generate tomorrow&apos;s challenge
             </Button>
           </form>
-          <Button asChild>
-            <Link href="/admin/challenges/new">
-              <CalendarPlus /> New challenge
-            </Link>
+          <Button render={<Link href="/admin/challenges/new" />}>
+            <CalendarPlus /> New challenge
           </Button>
         </div>
       </header>
@@ -180,10 +178,12 @@ export default async function AdminPage() {
                           </Button>
                         </form>
                       )}
-                      <Button asChild size="icon-xs" variant="ghost">
-                        <Link href={`/admin/challenges/${challenge.id}/edit`}>
-                          <Pencil />
-                        </Link>
+                      <Button
+                        render={<Link href={`/admin/challenges/${challenge.id}/edit`} />}
+                        size="icon-xs"
+                        variant="ghost"
+                      >
+                        <Pencil />
                       </Button>
                     </div>
                   </TableCell>

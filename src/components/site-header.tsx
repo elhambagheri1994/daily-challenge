@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { CalendarDays, Trophy, User } from "lucide-react";
-import { Show, SignInButton, UserButton } from "@clerk/nextjs";
 
 import { DevUserSwitcher } from "@/components/dev-user-switcher";
+import { SignOutButton } from "@/components/sign-out-button";
 import { Button } from "@/components/ui/button";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { config } from "@/lib/env";
@@ -10,11 +10,11 @@ import { config } from "@/lib/env";
 /**
  * The only place UI branches on auth mode:
  * - Dev fallbacks: DevUserSwitcher.
- * - Clerk: Show signed-in/signed-out buttons.
+ * - Neon Auth: session-based links + sign-in/sign-out.
  */
 
 export async function SiteHeader() {
-  const user = config.devFallbacks ? await getCurrentUser() : null;
+  const user = await getCurrentUser();
 
   return (
     <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
@@ -26,47 +26,45 @@ export async function SiteHeader() {
           <span className="text-gradient">Daily Challenge</span>
         </Link>
         <nav className="ml-auto flex items-center gap-1">
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/history">History</Link>
+          <Button render={<Link href="/history" />} variant="ghost" size="sm">
+            History
           </Button>
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/leaderboard">
-              <Trophy /> Leaderboard
-            </Link>
+          <Button render={<Link href="/leaderboard" />} variant="ghost" size="sm">
+            <Trophy /> Leaderboard
           </Button>
           {config.devFallbacks ? (
             <>
               {user && (
-                <Button asChild variant="ghost" size="sm">
-                  <Link href="/profile">
-                    <User /> Profile
-                  </Link>
+                <Button render={<Link href="/profile" />} variant="ghost" size="sm">
+                  <User /> Profile
                 </Button>
               )}
               {user?.isAdmin && (
-                <Button asChild variant="ghost" size="sm">
-                  <Link href="/admin">Admin</Link>
+                <Button render={<Link href="/admin" />} variant="ghost" size="sm">
+                  Admin
                 </Button>
               )}
               <DevUserSwitcher currentUserId={user?.userId ?? null} />
             </>
-          ) : config.clerkEnabled ? (
+          ) : config.neonAuthEnabled ? (
             <>
-              <Show when="signed-in">
-                <Button asChild variant="ghost" size="sm">
-                  <Link href="/profile">
-                    <User /> Profile
-                  </Link>
+              {user && (
+                <Button render={<Link href="/profile" />} variant="ghost" size="sm">
+                  <User /> Profile
                 </Button>
-              </Show>
-              <Show when="signed-out">
-                <SignInButton mode="modal">
-                  <Button size="sm">Sign in</Button>
-                </SignInButton>
-              </Show>
-              <Show when="signed-in">
-                <UserButton />
-              </Show>
+              )}
+              {user?.isAdmin && (
+                <Button render={<Link href="/admin" />} variant="ghost" size="sm">
+                  Admin
+                </Button>
+              )}
+              {user ? (
+                <SignOutButton />
+              ) : (
+                <Button render={<Link href="/auth/sign-in" />} size="sm">
+                  Sign in
+                </Button>
+              )}
             </>
           ) : null}
         </nav>

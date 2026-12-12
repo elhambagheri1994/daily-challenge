@@ -84,8 +84,12 @@ export default async function ProfilePage() {
             <CardContent className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted-foreground">
               <Sparkles className="size-8 text-primary" />
               No submissions yet — today&apos;s challenge is waiting for you.
-              <Button asChild size="sm" className="bg-brand-gradient border-transparent text-white">
-                <Link href="/">Take today&apos;s challenge</Link>
+              <Button
+                render={<Link href="/" />}
+                size="sm"
+                className="bg-brand-gradient border-transparent text-white"
+              >
+                Take today&apos;s challenge
               </Button>
             </CardContent>
           </Card>

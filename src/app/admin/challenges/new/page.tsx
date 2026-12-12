@@ -35,9 +35,7 @@ export default function NewChallengePage() {
     <div className="space-y-6">
       <header className="flex items-center justify-between">
         <h1 className="text-2xl font-bold tracking-tight">New challenge</h1>
-        <Button asChild variant="ghost">
-          <Link href="/admin">Back to admin</Link>
-        </Button>
+        <Button render={<Link href="/admin">Back to admin</Link>} variant="ghost" />
       </header>
       <ChallengeForm initialValues={EMPTY_FORM} />
     </div>

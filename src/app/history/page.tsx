@@ -95,12 +95,12 @@ export default async function HistoryPage() {
                   {challenge.participantCount} competed
                 </span>
                 <Button
-                  asChild
+                  render={<Link href={`/challenges/${challenge.publishDate}/results`} />}
                   size="xs"
                   variant="ghost"
                   className="text-primary transition-transform group-hover:translate-x-0.5"
                 >
-                  <Link href={`/challenges/${challenge.publishDate}/results`}>Results →</Link>
+                  Results →
                 </Button>
               </div>
             </CardContent>

@@ -1,11 +1,11 @@
 import { eq } from "drizzle-orm";
-import { auth, currentUser } from "@clerk/nextjs/server";
 
 import { db } from "@/db";
 import { participants } from "@/db/schema";
 import { config } from "@/lib/env";
 import { capture } from "@/lib/analytics/server";
 
+import { getAuth } from "./server";
 import { getDevUser } from "./dev-user";
 
 export type SessionUser = {
@@ -17,54 +17,58 @@ export type SessionUser = {
 /**
  * The single auth seam for the whole app.
  * - Dev fallbacks: HMAC dev cookie (see dev-user.ts).
- * - Production: Clerk session; role comes from server-side session claims
- *   (publicMetadata.role) — never from client input.
+ * - Production: Neon Auth (Managed Better Auth) session; the admin role
+ *   comes from the server-only ADMIN_EMAILS list — never from client input.
  */
 export async function getCurrentUser(): Promise<SessionUser | null> {
   if (config.devFallbacks) {
     return getDevUser();
   }
-  // Clerk disabled (test keys on Vercel — see lib/env.ts): signed-out mode.
-  if (!config.clerkEnabled) return null;
-  return clerkGetCurrentUser();
+  // Neon Auth not configured (e.g. missing env vars): signed-out mode.
+  if (!config.neonAuthEnabled) return null;
+  return neonAuthGetCurrentUser();
 }
 
-async function clerkGetCurrentUser(): Promise<SessionUser | null> {
-  // TEMPORARY GUARD: Clerk dev-instance keys (pk_test/sk_test) throw on
-  // non-localhost origins ("dev-browser-missing"), which crashed every page
-  // render (React #441). Degrade to signed-out instead until production
-  // (pk_live/sk_live) keys are configured on Vercel.
+async function neonAuthGetCurrentUser(): Promise<SessionUser | null> {
   try {
-    const { userId } = await auth();
-    if (!userId) return null;
+    const { data: session, error } = await getAuth().getSession();
+    if (error) {
+      console.warn("Neon Auth getSession error; treating as signed out.", error);
+      return null;
+    }
+    const user = session?.user;
+    if (!user) return null;
 
-    const user = await currentUser();
-    const claimsRole = user?.publicMetadata?.role;
-    const isAdmin = claimsRole === "admin";
+    const displayName = user.name?.trim() || user.email || "Anonymous";
+    const isAdmin = isAdminEmail(user.email);
 
     // Keep the public display name in sync with the identity provider.
-    const displayName =
-      [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim() ||
-      user?.username ||
-      "Anonymous";
-
     const existing = await db.query.participants.findFirst({
-      where: eq(participants.id, userId),
+      where: eq(participants.id, user.id),
     });
 
     if (!existing) {
-      await db.insert(participants).values({ id: userId, displayName });
-      capture({ event: "user_signed_up", distinctId: userId });
+      await db.insert(participants).values({ id: user.id, displayName });
+      capture({ event: "user_signed_up", distinctId: user.id });
     } else if (existing.displayName !== displayName) {
       await db
         .update(participants)
         .set({ displayName, updatedAt: new Date() })
-        .where(eq(participants.id, userId));
+        .where(eq(participants.id, user.id));
     }
 
-    return { userId, displayName, isAdmin };
+    return { userId: user.id, displayName, isAdmin };
   } catch (error) {
-    console.warn("Clerk auth failed; treating request as signed out.", error);
+    console.warn("Neon Auth failed; treating request as signed out.", error);
     return null;
   }
+}
+
+function isAdminEmail(email: string | undefined | null): boolean {
+  if (!email) return false;
+  const adminEmails = (config.ADMIN_EMAILS ?? "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return adminEmails.includes(email.toLowerCase());
 }

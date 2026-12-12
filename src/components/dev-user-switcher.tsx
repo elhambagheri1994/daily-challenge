@@ -38,9 +38,15 @@ export function DevUserSwitcher({ currentUserId }: { currentUserId: string | nul
   return (
     <div className="flex items-center gap-2">
       <span className="hidden text-xs text-muted-foreground sm:inline">Dev session</span>
-      <Select value={value} onValueChange={switchUser} disabled={pending}>
+      <Select
+        value={value}
+        onValueChange={(v) => v && switchUser(v)}
+        disabled={pending}
+      >
         <SelectTrigger size="sm" className="w-[190px]">
-          <SelectValue />
+          <SelectValue>
+            {presets.find((p) => p.id === value)?.label ?? "Signed out"}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent>
           {presets.map((p) => (

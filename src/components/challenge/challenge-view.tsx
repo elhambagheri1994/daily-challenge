@@ -115,8 +115,12 @@ export async function ChallengeView({
             {challenge.difficulty}
           </span>
           {dayEnded && (
-            <Button asChild variant="outline" size="sm">
-              <Link href={`/challenges/${challenge.publishDate}/results`}>View results</Link>
+            <Button
+              render={<Link href={`/challenges/${challenge.publishDate}/results`} />}
+              variant="outline"
+              size="sm"
+            >
+              View results
             </Button>
           )}
         </div>
@@ -248,8 +252,8 @@ export async function ChallengeView({
                 <p className="text-sm text-muted-foreground">
                   Detailed feedback per question below. Results are public once the day ends.
                 </p>
-                <Button asChild size="sm" variant="outline">
-                  <Link href="/leaderboard">See the leaderboard</Link>
+                <Button render={<Link href="/leaderboard" />} size="sm" variant="outline">
+                  See the leaderboard
                 </Button>
               </div>
             </>

@@ -7,8 +7,13 @@ const schema = z.object({
   AI_GENERATION_MODEL: z.string().default("particle-ai/particle-1:free"),
   AI_FALLBACK_MODEL: z.string().default("meta-llama/llama-3.3-70b-instruct:free"),
   AI_EVALUATION_MODEL: z.string().optional(),
-  NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: z.string().optional(),
-  CLERK_SECRET_KEY: z.string().optional(),
+  // Neon Auth (Managed Better Auth). NEON_AUTH_BASE_URL is written by
+  // `neon env pull` / `neon deploy` once `auth: true` is set in neon.ts.
+  NEON_AUTH_BASE_URL: z.string().optional(),
+  // Generate with: openssl rand -base64 32
+  NEON_AUTH_COOKIE_SECRET: z.string().optional(),
+  // Comma-separated list of emails granted the admin role.
+  ADMIN_EMAILS: z.string().optional(),
   CRON_SECRET: z.string().optional(),
   NEXT_PUBLIC_POSTHOG_KEY: z.string().optional(),
   NEXT_PUBLIC_POSTHOG_HOST: z.string().default("https://us.i.posthog.com"),
@@ -47,30 +52,21 @@ if (!env.OPENROUTER_API_KEY && !env.DEV_FALLBACKS) {
     "OPENROUTER_API_KEY is required unless DEV_FALLBACKS=true (mock AI mode)."
   );
 }
-const hasClerkKeys = Boolean(
-  env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && env.CLERK_SECRET_KEY
+const hasNeonAuthVars = Boolean(
+  env.NEON_AUTH_BASE_URL && env.NEON_AUTH_COOKIE_SECRET
 );
-if (!hasClerkKeys && !env.DEV_FALLBACKS) {
+if (!hasNeonAuthVars && !env.DEV_FALLBACKS) {
   throw new Error(
-    "Clerk keys are required unless DEV_FALLBACKS=true (mock auth mode)."
+    "NEON_AUTH_BASE_URL and NEON_AUTH_COOKIE_SECRET are required unless DEV_FALLBACKS=true (mock auth mode)."
   );
 }
-// TEMPORARY GUARD: Clerk dev-instance keys (pk_test_) cannot authenticate on
-// deployed origins — the dev browser only works on localhost — and Clerk's
-// auth() throw crashed every page render (React #441). On Vercel, test keys
-// disable Clerk entirely (app renders signed-out). Locally (VERCEL unset)
-// test keys stay valid for development. Remove once pk_live_/sk_live_ keys
-// are configured.
-const isTestClerkKey =
-  env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.startsWith("pk_test_") ?? false;
-const clerkEnabled = hasClerkKeys && !(process.env.VERCEL === "1" && isTestClerkKey);
 
 export const config = {
   ...env,
   /** Mock auth + mock AI are active. Never true in production (enforced above). */
   devFallbacks: env.DEV_FALLBACKS,
-  /** Clerk is wired up with usable (non-test, on Vercel) keys. */
-  clerkEnabled,
+  /** Neon Auth is wired up with both required vars. */
+  neonAuthEnabled: hasNeonAuthVars,
   /** Real OpenRouter AI is available (vs deterministic mock). */
   aiEnabled: Boolean(env.OPENROUTER_API_KEY),
   /** Default evaluation model to the fallback model to conserve primary quota. */
